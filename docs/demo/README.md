@@ -3,12 +3,43 @@
 > ⚠️ **O script APAGA todos os dados de negócio do banco em que rodar** (usuários, clínicas, pacientes,
 > agenda, prontuários, assinaturas, cobranças...) e recria a demo. Nunca rode em produção.
 
-## Como rodar
+## Do zero: apagar o schema, recriar e subir a massa (um comando)
 
-1. Suba a API uma vez apontando para o banco, para o Liquibase criar o schema (até o changeset 066).
+> ⚠️ Este bloco faz `DROP DATABASE`: o banco inteiro some, inclusive tabelas que não são do Liquibase.
+
+Ele apaga o banco, cria de novo vazio, roda o Liquibase até o último changeset (sem subir a API) e importa o
+`seed-demo.sql`. Rode a partir da **raiz do repositório**, com a API **parada**, e troque as variáveis da
+primeira linha pelos dados do seu banco. Precisa de `mysql` (cliente) e `mvn` no PATH. Leva uns 10 s.
+
+```bash
+DB_HOST=localhost DB_PORT=3306 DB_NAME=office DB_USER=root DB_PASS=root
+
+export MYSQL_PWD="$DB_PASS" && \
+mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -e "DROP DATABASE IF EXISTS \`$DB_NAME\`; CREATE DATABASE \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" && \
+mvn -q org.liquibase:liquibase-maven-plugin:4.17.2:update \
+  -Dliquibase.changeLogFile=db/changelog/db.changelog-root.xml \
+  -Dliquibase.searchPath=src/main/resources \
+  -Dliquibase.driver=com.mysql.cj.jdbc.Driver \
+  "-Dliquibase.url=jdbc:mysql://$DB_HOST:$DB_PORT/$DB_NAME?useSSL=false&allowPublicKeyRetrieval=true" \
+  -Dliquibase.username="$DB_USER" -Dliquibase.password="$DB_PASS" > /dev/null && \
+mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" < docs/demo/seed-demo.sql
+```
+
+No final aparece uma tabela de resumo (usuarios 49, organizacao 5, paciente 960...). Se algum passo falhar,
+os `&&` param o bloco ali e os passos seguintes não rodam.
+
+- O `4.17.2` é a versão do `liquibase-core` que o projeto usa. Se o `pom.xml` mudar de versão, troque aqui também.
+- As variáveis `root.login`/`root.senha.hash`/`root.email` dos changesets 031 e 046 não são necessárias:
+  sem elas esses changesets são pulados, e o seed recria o ROOT de qualquer jeito.
+- `MYSQL_PWD` evita digitar a senha três vezes. Ela fica só no terminal atual: feche-o ou rode `unset MYSQL_PWD` no fim.
+
+## Só recarregar a massa (schema já existe)
+
+1. O schema precisa estar atualizado pelo Liquibase (`db.changelog-root.xml`, até o changeset 071).
+   Para isso, basta subir a API uma vez apontando para o banco, ou usar o bloco acima.
 2. Rode o script no banco escolhido (não há `USE` fixo):
    ```bash
-   mysql -u root -p office < /home/luiz.carlos/Documentos/GitHub/saudeConectaAPI/docs/demo/seed-demo.sql
+   mysql -u root -p office < docs/demo/seed-demo.sql   # a partir da raiz do repositório
    ```
 3. Pode rodar quantas vezes quiser: cada execução apaga e recria tudo, sempre com as mesmas contagens.
    Leva uns 2 s. Depois reinicie a API, ou espere uns 5 min, para o cache (Caffeine) não mostrar dados antigos.
@@ -24,6 +55,7 @@ A seed padrão (`20261105`) gera sempre o mesmo arquivo, e os logins abaixo vale
 
 - **Preserva:** `DATABASECHANGELOG*`, `tipo_profissional`, `especialidade`, `plano_assinatura` e as formas de pagamento globais (`forma_pagamento.organizacao_id IS NULL`). Esses dados vêm dos changesets, e o script os busca por código, nunca por id.
 - **Apaga** todas as outras tabelas do schema. O ROOT é recriado com o login do changeset 031.
+  Isso inclui `token_recuperacao_senha` (changeset 069): um link de recuperação antigo não sobrevive à recarga.
   Detalhes no cabeçalho do `.sql`.
 - Tabela que **não** é do Liquibase continua intacta. Se o seu banco tiver uma, ela não é apagada.
 
@@ -52,6 +84,10 @@ a régua de cobrança não mexem nelas.
 - **Gestor dono:** entra com o **CNPJ** da clínica. É o que acontece no cadastro de tenant Pessoa Jurídica.
   Os outros gestores, as secretárias e os clínicos entram com o próprio CPF.
 - **E-mails:** todos usam `@example.com`, um domínio reservado. Nenhum e-mail real recebe nada.
+- **Troca de senha no primeiro acesso:** todos os usuários da massa vêm com `deve_trocar_senha = 0`
+  (changeset 071), então o login = senha entra direto, sem a tela de troca obrigatória.
+- **Cargo do gestor:** o dono aparece como `Responsável` e os demais como `Administrador(a)`, da lista única
+  `CargoAdmin` (changeset 070).
 
 | Tenant | Perfil | Login = senha | Nome |
 |---|---|---|---|

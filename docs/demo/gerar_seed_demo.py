@@ -390,8 +390,9 @@ class Gerador:
 
     def usuario(self, org_id, login, perfil, email):
         uid = self.novo_id("usuarios")
-        self.add("usuarios", "id, organizacao_id, login, senha, tipo_usuario_novo, status, email, motivo_bloqueio",
-                 [uid, org_id, login, hash_senha(self.rng, login), perfil, "ATIVO", email, None])
+        # deve_trocar_senha = 0 (changeset 071): na demo login = senha e ninguém é forçado a trocar no primeiro acesso.
+        self.add("usuarios", "id, organizacao_id, login, senha, tipo_usuario_novo, status, email, motivo_bloqueio, deve_trocar_senha",
+                 [uid, org_id, login, hash_senha(self.rng, login), perfil, "ATIVO", email, None, 0])
         return uid
 
     def mensagem(self, org_id, entidade_id, email, nome, assunto, corpo, tipo, data_expr, status="ENVIADO", erro=None,
@@ -432,8 +433,10 @@ class Gerador:
             login = cnpj if i == 0 else cpf_valido(rng, self.cpfs)
             uid = self.usuario(org_id, login, "GESTOR", email)
             aid = self.novo_id("admin_organizacao")
+            # Cargo da lista única CargoAdmin (changeset 070): o dono recebe "Responsável", como no cadastro SaaS
+            # (CadastroSaasRequest.CARGO_PADRAO); os demais, "Administrador(a)", como em AdminOrganizacaoService.
             self.add("admin_organizacao", "id, organizacao_id, usuario_id, nome, cargo, email, is_owner, permissoes, status, created_at",
-                     [aid, org_id, uid, nome, "Administrador" if i == 0 else "Gestor", email, 1 if i == 0 else 0, None, "ATIVO", Sql(org_criada)])
+                     [aid, org_id, uid, nome, "Responsável" if i == 0 else "Administrador(a)", email, 1 if i == 0 else 0, None, "ATIVO", Sql(org_criada)])
             gestores.append(dict(id=aid, uid=uid, nome=nome, email=email))
             self.logins.append((t["nome"], "GESTOR (dono, login=CNPJ)" if i == 0 else "GESTOR", nome, login))
             self.mensagem(org_id, aid, email, nome, "Bem-vindo ao SaúdeConecta - suas credenciais de acesso",
@@ -829,8 +832,8 @@ CABECALHO = """-- ==============================================================
 -- !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 -- =====================================================================================
 -- SaúdeConecta - seed de demonstração (MySQL 8.0.x). Gerado por docs/demo/gerar_seed_demo.py (seed={seed}).
--- Rodar: mysql -u root -p office < /caminho/para/saudeConectaAPI/docs/demo/seed-demo.sql   (troque root/office; sem USE fixo: vale o banco escolhido)
--- Pré-requisito: o schema já criado pelo Liquibase da aplicação (db.changelog-master.xml até o 066).
+-- Rodar: mysql -u root -p office < docs/demo/seed-demo.sql   (troque root/office; sem USE fixo: vale o banco escolhido)
+-- Pré-requisito: o schema já criado pelo Liquibase da aplicação (db.changelog-root.xml até o 071).
 -- Idempotente: cada execução apaga e recria tudo; as contagens ficam iguais entre execuções.
 --
 -- DATAS: tudo é relativo ao momento da importação, no horário de Brasília (UTC-3, sem horário de verão),
@@ -844,7 +847,8 @@ CABECALHO = """-- ==============================================================
 --   tb_termo_autorizacao, tb_procedimento_padrao, configuracoes_consulta, assinatura_tenant,
 --   cobranca_tenant, mensageria, chamado_suporte.
 -- TABELAS APAGADAS e deixadas vazias (são geradas pelo uso ou têm padrão automático):
---   atendimento_rascunho (rascunhos de atendimento, changeset 066), chamado_suporte_anexo, historico_dados_pessoais, auditoria_acesso_master, mp_webhook_evento,
+--   atendimento_rascunho (rascunhos de atendimento, changeset 066), token_recuperacao_senha (links de
+--   recuperação de senha, changeset 069), chamado_suporte_anexo, historico_dados_pessoais, auditoria_acesso_master, mp_webhook_evento,
 --   configuracao_card_dashboard e configuracao_grafico_dashboard (o service devolve o padrão quando vazias).
 -- APAGADA PARCIALMENTE: forma_pagamento -> só as linhas de clínica (organizacao_id NOT NULL);
 --   as 6 formas globais do changeset 012-004 ficam.
@@ -884,6 +888,7 @@ def PREPARO_DATAS():
 LIMPEZA = """-- ---------------------------------------------------------------- limpeza (FK desligada só aqui)
 SET FOREIGN_KEY_CHECKS = 0;
 TRUNCATE TABLE `atendimento_rascunho`;
+TRUNCATE TABLE `token_recuperacao_senha`;
 TRUNCATE TABLE `chamado_suporte_anexo`;
 TRUNCATE TABLE `chamado_suporte`;
 TRUNCATE TABLE `mensageria`;

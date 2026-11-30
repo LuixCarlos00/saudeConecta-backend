@@ -6,8 +6,8 @@
 -- !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 -- =====================================================================================
 -- SaúdeConecta - seed de demonstração (MySQL 8.0.x). Gerado por docs/demo/gerar_seed_demo.py (seed=20261105).
--- Rodar: mysql -u root -p office < /caminho/para/saudeConectaAPI/docs/demo/seed-demo.sql   (troque root/office; sem USE fixo: vale o banco escolhido)
--- Pré-requisito: o schema já criado pelo Liquibase da aplicação (db.changelog-master.xml até o 066).
+-- Rodar: mysql -u root -p office < docs/demo/seed-demo.sql   (troque root/office; sem USE fixo: vale o banco escolhido)
+-- Pré-requisito: o schema já criado pelo Liquibase da aplicação (db.changelog-root.xml até o 071).
 -- Idempotente: cada execução apaga e recria tudo; as contagens ficam iguais entre execuções.
 --
 -- DATAS: tudo é relativo ao momento da importação, no horário de Brasília (UTC-3, sem horário de verão),
@@ -21,7 +21,8 @@
 --   tb_termo_autorizacao, tb_procedimento_padrao, configuracoes_consulta, assinatura_tenant,
 --   cobranca_tenant, mensageria, chamado_suporte.
 -- TABELAS APAGADAS e deixadas vazias (são geradas pelo uso ou têm padrão automático):
---   atendimento_rascunho (rascunhos de atendimento, changeset 066), chamado_suporte_anexo, historico_dados_pessoais, auditoria_acesso_master, mp_webhook_evento,
+--   atendimento_rascunho (rascunhos de atendimento, changeset 066), token_recuperacao_senha (links de
+--   recuperação de senha, changeset 069), chamado_suporte_anexo, historico_dados_pessoais, auditoria_acesso_master, mp_webhook_evento,
 --   configuracao_card_dashboard e configuracao_grafico_dashboard (o service devolve o padrão quando vazias).
 -- APAGADA PARCIALMENTE: forma_pagamento -> só as linhas de clínica (organizacao_id NOT NULL);
 --   as 6 formas globais do changeset 012-004 ficam.
@@ -106,6 +107,7 @@ DROP TEMPORARY TABLE IF EXISTS demo_dias;
 -- ---------------------------------------------------------------- limpeza (FK desligada só aqui)
 SET FOREIGN_KEY_CHECKS = 0;
 TRUNCATE TABLE `atendimento_rascunho`;
+TRUNCATE TABLE `token_recuperacao_senha`;
 TRUNCATE TABLE `chamado_suporte_anexo`;
 TRUNCATE TABLE `chamado_suporte`;
 TRUNCATE TABLE `mensageria`;
@@ -1172,69 +1174,69 @@ INSERT INTO `organizacao` (id, nome, razao_social, cnpj, tipo, email, telefone, 
 (5, 'Policlínica Mar Azul', 'Mar Azul Policlínica Ltda', '08747359000139', 'CLINICA', 'contato.policlinicamarazul@example.com', '81921818762', NULL, 754, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY), (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY));
 
 -- usuarios: 49 linha(s)
-INSERT INTO `usuarios` (id, organizacao_id, login, senha, tipo_usuario_novo, status, email, motivo_bloqueio) VALUES
-(1, NULL, '11144477735', '$2a$10$ORKyT0kT4mVTBlgpE8G7VuZvABZR1ABzCMrOxcGWJqqmJU3cRMO72', 'ROOT', 'ATIVO', 'root@example.com', NULL),
-(2, 1, '28617486000120', '$2a$10$ObLdBFXHxjwDR3egnexgIOaj/gxue8EZVhsi9/xRiG57/mj/Xnce2', 'GESTOR', 'ATIVO', 'bianca.batista@example.com', NULL),
-(3, 1, '32194752641', '$2a$10$jDHQp/DwAt91tMd9xH/OfOVihEZS05YllJJH.a98YmpRcii.2LWm.', 'GESTOR', 'ATIVO', 'gustavo.oliveira@example.com', NULL),
-(4, 1, '46457663508', '$2a$10$tJECQ0i34oAbskkPDgdoX.xDqVK/91H/qztedEY1WGah9x0aUcAPq', 'ASSISTENTE', 'ATIVO', 'otavio.teixeira@example.com', NULL),
-(5, 1, '06087325590', '$2a$10$sho9fk12JePlj3PxHyTsReFLPK.rbbOgu9rmrKT4CjxRzUuducMmC', 'ASSISTENTE', 'ATIVO', 'aline.dias@example.com', NULL),
-(6, 1, '62494434289', '$2a$10$ZaYQaxMTgNZnQ5qLBVUFC..qiTSgNzbaG/3.syXVr/G2S4ZBqC4/m', 'ASSISTENTE', 'ATIVO', 'sofia.machado@example.com', NULL),
-(7, 1, '07599229264', '$2a$10$zlryX21ZDlRNvwVRbZ43P.laX5KqM4ZLDLt.gDxnwK0sfRi6Fi.DK', 'ASSISTENTE', 'ATIVO', 'livia.ramos@example.com', NULL),
-(8, 1, '33388124779', '$2a$10$c5BaumXW8aDoCwbnANWxZuxCCuF86JNTcF1humCqOpjWnJ8dcSQM6', 'CLINICO', 'ATIVO', 'maria.santos@example.com', NULL),
-(9, 1, '78398330716', '$2a$10$p2bBYPkcTDuyRZxQ7ORLB.J0S8sHWtk3VctdrN3CZndHTH1VjC.nu', 'CLINICO', 'ATIVO', 'leticia.carvalho@example.com', NULL),
-(10, 1, '29085870330', '$2a$10$8HLr36/D4xVOwdMF2ulHReGbHs0/HlD/9doaO78yMFfb7jwmpbBSi', 'CLINICO', 'ATIVO', 'helena.machado@example.com', NULL),
-(11, 1, '35678745271', '$2a$10$Ubwt.MEE3p7Zt4qFoDsm.OMFSOtPCrbJwBlgF.KclafHmmACvqHG.', 'CLINICO', 'ATIVO', 'bruna.machado@example.com', NULL),
-(12, 1, '20264370414', '$2a$10$OmnS/bsoxvhlNCXGnxfsPuUEUcr84TWGNBRIePNWrfM/MUSz1oMfm', 'CLINICO', 'ATIVO', 'thiago.rodrigues@example.com', NULL),
-(13, 1, '23292331676', '$2a$10$m5g0QCT9meg.ZNA/7YTB2uvlZGqwRGxzRGnACSBB/PVTxp3m7EVZG', 'CLINICO', 'ATIVO', 'carolina.moreira@example.com', NULL),
-(14, 1, '77432614253', '$2a$10$gE5eZ4MYkG6.pe8c7dewteEZmcm74VghO0I98UGLd3A49ZGgSqVjm', 'CLINICO', 'ATIVO', 'arthur.cardoso@example.com', NULL),
-(15, 1, '82392606323', '$2a$10$EFq1rD8sJogMuccC9UZATO8mnBlYy9Wc6wXNeQh1BTrFdgLchLoFa', 'CLINICO', 'ATIVO', 'felipe.nascimento@example.com', NULL),
-(16, 2, '48889029000100', '$2a$10$QRetpF2Dare5Xe.ATbLGHeJUEvIqQtPpgygX2sQWXUpVdZ5PeQTCC', 'GESTOR', 'ATIVO', 'tatiane.alves@example.com', NULL),
-(17, 2, '48586295388', '$2a$10$tSkc7J80yBTBLdy9bC1PU.tPsbjV.V4fgF04FS4oYlJEvzgtJydFO', 'GESTOR', 'ATIVO', 'caio.rocha@example.com', NULL),
-(18, 2, '50386667365', '$2a$10$ej4nP9GW4enyJT0z1gP7k.zWE3Va9XrztohQcyVovTj56IcZDc0Ku', 'ASSISTENTE', 'ATIVO', 'fernanda.pinto@example.com', NULL),
-(19, 2, '30328509248', '$2a$10$vTDZCdiIDBGGLwyaef8q5eULEo0iny1GgGRE2b25g7u0UtrLrF8Tm', 'ASSISTENTE', 'ATIVO', 'viviane.nunes@example.com', NULL),
-(20, 2, '16967386107', '$2a$10$HGudgAfMr.dJxcBMb1MJe.iSjq3hdXIsw4.Zbe7PQY9TfKxIer.P6', 'CLINICO', 'ATIVO', 'lorenzo.oliveira@example.com', NULL),
-(21, 2, '05578730450', '$2a$10$wbX0zBqjq68B1QvY01l5DO509GpgPktJGEkfF8LB1JhqM9xypGhGu', 'CLINICO', 'ATIVO', 'raquel.andrade@example.com', NULL),
-(22, 2, '17201099825', '$2a$10$WIogDysubCe2Tg28yvGE2OZWkrPCfvPO061WHvsVM4DkknWEIpNF2', 'CLINICO', 'ATIVO', 'simone.soares@example.com', NULL),
-(23, 2, '43462797751', '$2a$10$WLKiO7muHGaXfDQcNFPFAuV57Vm.DAFSBlwPuRcX1UARxAiMRzGk6', 'CLINICO', 'ATIVO', 'priscila.ferreira@example.com', NULL),
-(24, 3, '05109027000130', '$2a$10$72b/AwM1uDg6oDIZT8sbIe7E4XECbgev6Zgk4aI69xdFAOTHjq4XC', 'GESTOR', 'ATIVO', 'caio.ramos2@example.com', NULL),
-(25, 3, '65496862884', '$2a$10$5MtSYY9R1rY6gto.5LywJelC14c5ih9xcJ4Vf/PHb04pP4vY.S6mO', 'ASSISTENTE', 'ATIVO', 'bruna.nunes@example.com', NULL),
-(26, 3, '38927667972', '$2a$10$T2mWSLUcNoux6yRWvYXo0..UgzlUrUKc1eI2/zcxOFEN4KUdr7YK.', 'CLINICO', 'ATIVO', 'ana.martins@example.com', NULL),
-(27, 3, '86977163496', '$2a$10$XbMnbz1WSnAfXXTL1qc6rus5v22jaRWNnxOEPEkryWGpS8Rv1s0Qe', 'CLINICO', 'ATIVO', 'cecilia.almeida@example.com', NULL),
-(28, 4, '88783590000117', '$2a$10$8hr45fcQO8elR7/E7uwcmuEaZUB55je5.edc4VAUV6iu1sCWk9ZuO', 'GESTOR', 'ATIVO', 'amanda.ribeiro@example.com', NULL),
-(29, 4, '05591687997', '$2a$10$YLG/vuBOE0xIhi6H3eRYbOM6kx4eHB1WzS5qYEze/MqCz15co.8tC', 'GESTOR', 'ATIVO', 'andre.oliveira@example.com', NULL),
-(30, 4, '31784952079', '$2a$10$J9/IuMPEVfTRvDeEOrHjh.woGB7ZHyRIqgdnbuHEgxefKMraVf9Aa', 'ASSISTENTE', 'ATIVO', 'aline.teixeira@example.com', NULL),
-(31, 4, '93919873548', '$2a$10$7SVd815PZkGhJdupcRs0uexosTJmRjm17D1qPa2AXudmhdeA5h34S', 'ASSISTENTE', 'ATIVO', 'simone.lopes@example.com', NULL),
-(32, 4, '08187851287', '$2a$10$6DKELn6kJXqIwyqvhjnOReBWM/KMcSwx2efadkOvq2E5TOQ7clKs.', 'ASSISTENTE', 'ATIVO', 'sofia.santos@example.com', NULL),
-(33, 4, '92107619956', '$2a$10$FcuIhntqA2/H.OaR4xIHTu290Vi2zvYz5PKy9HkW4N2CY5xgmVtDu', 'CLINICO', 'ATIVO', 'patricia.teixeira@example.com', NULL),
-(34, 4, '56592940816', '$2a$10$bc.4L1rHXuAGqCf2.dwSm.7Ua2lVVBwKGQkb3359UBIQrMa.Mj36m', 'CLINICO', 'ATIVO', 'bruno.martins2@example.com', NULL),
-(35, 4, '07955372557', '$2a$10$CKBDMVq5q132qTkPsQDGweAafTN4pf0PXi7E6NJHr2fyYhAzXjUVG', 'CLINICO', 'ATIVO', 'rodrigo.nunes@example.com', NULL),
-(36, 4, '32094147932', '$2a$10$qHNHxDCZwkdabp8udsXxneJAcWL71rauGQP5cKcvUWq8Uo7wQRaeW', 'CLINICO', 'ATIVO', 'jose.freitas@example.com', NULL),
-(37, 4, '02669996540', '$2a$10$4rcmwkrAPGkTpllul863Su/6w/StzmxAwZTY6D5WB2XaEzGs.Z.Pi', 'CLINICO', 'ATIVO', 'sergio.cardoso@example.com', NULL),
-(38, 5, '08747359000139', '$2a$10$Ni1hdeGEJfRCHuQY4JxKv.oKICaGAn.XT6TKBrUbssUDA7YYiGrCG', 'GESTOR', 'ATIVO', 'fernanda.barbosa@example.com', NULL),
-(39, 5, '12363607538', '$2a$10$IQwPABm0ewXs6YPyC4qc7e9ntYrKT39.S5TLl82pHGWO0u/IHspoS', 'GESTOR', 'ATIVO', 'sofia.carvalho@example.com', NULL),
-(40, 5, '82021704009', '$2a$10$tXZvbgLyyuCV8cZ5lUF8kOg93SwVFBZFev.lzi9hZeye.S8gaxEp.', 'GESTOR', 'ATIVO', 'jose.moreira@example.com', NULL),
-(41, 5, '62706397519', '$2a$10$n395rz52jfm45vb58xYL0O2gLcfU5Cg4dnCnRcuyH9aJ3VblV/66S', 'ASSISTENTE', 'ATIVO', 'otavio.santos2@example.com', NULL),
-(42, 5, '76462870168', '$2a$10$97DbdBVrl4zIpPBc8t2x7uKzVRvMe1bXUN7JNP1b6sYwQTaQ3P.1K', 'ASSISTENTE', 'ATIVO', 'priscila.goncalves@example.com', NULL),
-(43, 5, '02401323600', '$2a$10$wMvSj2o0aA/RyJjn/s7fhO5iKd6ENgNPwntpRCf3FOWT1RnBcrm86', 'ASSISTENTE', 'ATIVO', 'valentina.ramos@example.com', NULL),
-(44, 5, '14045703306', '$2a$10$Lx2JSDUkDCMdCzqvGUGhtOd.o04qYejwm8OWJlHZ/bB711av6g6Wa', 'CLINICO', 'ATIVO', 'leonardo.pinto@example.com', NULL),
-(45, 5, '52266701924', '$2a$10$9v3Wghu5Sr2c6Om34aUTk.Q8YCiCWLMY5a9oLzEfNPa54QNVoSkLq', 'CLINICO', 'ATIVO', 'laura.lopes@example.com', NULL),
-(46, 5, '18106748405', '$2a$10$IEHnyigT.XOkQftXHbumlO/LOSt5bsD1QqKSHnq2W.US93ApFblIO', 'CLINICO', 'ATIVO', 'carolina.machado@example.com', NULL),
-(47, 5, '09523085760', '$2a$10$5XIbuyEnSHTMgJOwozYQTefZIrIAbKTyDg7ywpnZV2RPw9XMFlZS.', 'CLINICO', 'ATIVO', 'caio.batista@example.com', NULL),
-(48, 5, '71152907336', '$2a$10$HWjwBQet3qkLgTptkkFBvOhUrt.RC7J3c2ClhhF79cpPtxLYFqE8W', 'CLINICO', 'ATIVO', 'larissa.cardoso@example.com', NULL),
-(49, 5, '51446956989', '$2a$10$sGtwGpf9KAHOieIe4I9S2upXwZgk7SDNaGnrR87kO/GcpVQ9YuYSu', 'CLINICO', 'ATIVO', 'diego.marques@example.com', NULL);
+INSERT INTO `usuarios` (id, organizacao_id, login, senha, tipo_usuario_novo, status, email, motivo_bloqueio, deve_trocar_senha) VALUES
+(1, NULL, '11144477735', '$2a$10$ORKyT0kT4mVTBlgpE8G7VuZvABZR1ABzCMrOxcGWJqqmJU3cRMO72', 'ROOT', 'ATIVO', 'root@example.com', NULL, 0),
+(2, 1, '28617486000120', '$2a$10$ObLdBFXHxjwDR3egnexgIOaj/gxue8EZVhsi9/xRiG57/mj/Xnce2', 'GESTOR', 'ATIVO', 'bianca.batista@example.com', NULL, 0),
+(3, 1, '32194752641', '$2a$10$jDHQp/DwAt91tMd9xH/OfOVihEZS05YllJJH.a98YmpRcii.2LWm.', 'GESTOR', 'ATIVO', 'gustavo.oliveira@example.com', NULL, 0),
+(4, 1, '46457663508', '$2a$10$tJECQ0i34oAbskkPDgdoX.xDqVK/91H/qztedEY1WGah9x0aUcAPq', 'ASSISTENTE', 'ATIVO', 'otavio.teixeira@example.com', NULL, 0),
+(5, 1, '06087325590', '$2a$10$sho9fk12JePlj3PxHyTsReFLPK.rbbOgu9rmrKT4CjxRzUuducMmC', 'ASSISTENTE', 'ATIVO', 'aline.dias@example.com', NULL, 0),
+(6, 1, '62494434289', '$2a$10$ZaYQaxMTgNZnQ5qLBVUFC..qiTSgNzbaG/3.syXVr/G2S4ZBqC4/m', 'ASSISTENTE', 'ATIVO', 'sofia.machado@example.com', NULL, 0),
+(7, 1, '07599229264', '$2a$10$zlryX21ZDlRNvwVRbZ43P.laX5KqM4ZLDLt.gDxnwK0sfRi6Fi.DK', 'ASSISTENTE', 'ATIVO', 'livia.ramos@example.com', NULL, 0),
+(8, 1, '33388124779', '$2a$10$c5BaumXW8aDoCwbnANWxZuxCCuF86JNTcF1humCqOpjWnJ8dcSQM6', 'CLINICO', 'ATIVO', 'maria.santos@example.com', NULL, 0),
+(9, 1, '78398330716', '$2a$10$p2bBYPkcTDuyRZxQ7ORLB.J0S8sHWtk3VctdrN3CZndHTH1VjC.nu', 'CLINICO', 'ATIVO', 'leticia.carvalho@example.com', NULL, 0),
+(10, 1, '29085870330', '$2a$10$8HLr36/D4xVOwdMF2ulHReGbHs0/HlD/9doaO78yMFfb7jwmpbBSi', 'CLINICO', 'ATIVO', 'helena.machado@example.com', NULL, 0),
+(11, 1, '35678745271', '$2a$10$Ubwt.MEE3p7Zt4qFoDsm.OMFSOtPCrbJwBlgF.KclafHmmACvqHG.', 'CLINICO', 'ATIVO', 'bruna.machado@example.com', NULL, 0),
+(12, 1, '20264370414', '$2a$10$OmnS/bsoxvhlNCXGnxfsPuUEUcr84TWGNBRIePNWrfM/MUSz1oMfm', 'CLINICO', 'ATIVO', 'thiago.rodrigues@example.com', NULL, 0),
+(13, 1, '23292331676', '$2a$10$m5g0QCT9meg.ZNA/7YTB2uvlZGqwRGxzRGnACSBB/PVTxp3m7EVZG', 'CLINICO', 'ATIVO', 'carolina.moreira@example.com', NULL, 0),
+(14, 1, '77432614253', '$2a$10$gE5eZ4MYkG6.pe8c7dewteEZmcm74VghO0I98UGLd3A49ZGgSqVjm', 'CLINICO', 'ATIVO', 'arthur.cardoso@example.com', NULL, 0),
+(15, 1, '82392606323', '$2a$10$EFq1rD8sJogMuccC9UZATO8mnBlYy9Wc6wXNeQh1BTrFdgLchLoFa', 'CLINICO', 'ATIVO', 'felipe.nascimento@example.com', NULL, 0),
+(16, 2, '48889029000100', '$2a$10$QRetpF2Dare5Xe.ATbLGHeJUEvIqQtPpgygX2sQWXUpVdZ5PeQTCC', 'GESTOR', 'ATIVO', 'tatiane.alves@example.com', NULL, 0),
+(17, 2, '48586295388', '$2a$10$tSkc7J80yBTBLdy9bC1PU.tPsbjV.V4fgF04FS4oYlJEvzgtJydFO', 'GESTOR', 'ATIVO', 'caio.rocha@example.com', NULL, 0),
+(18, 2, '50386667365', '$2a$10$ej4nP9GW4enyJT0z1gP7k.zWE3Va9XrztohQcyVovTj56IcZDc0Ku', 'ASSISTENTE', 'ATIVO', 'fernanda.pinto@example.com', NULL, 0),
+(19, 2, '30328509248', '$2a$10$vTDZCdiIDBGGLwyaef8q5eULEo0iny1GgGRE2b25g7u0UtrLrF8Tm', 'ASSISTENTE', 'ATIVO', 'viviane.nunes@example.com', NULL, 0),
+(20, 2, '16967386107', '$2a$10$HGudgAfMr.dJxcBMb1MJe.iSjq3hdXIsw4.Zbe7PQY9TfKxIer.P6', 'CLINICO', 'ATIVO', 'lorenzo.oliveira@example.com', NULL, 0),
+(21, 2, '05578730450', '$2a$10$wbX0zBqjq68B1QvY01l5DO509GpgPktJGEkfF8LB1JhqM9xypGhGu', 'CLINICO', 'ATIVO', 'raquel.andrade@example.com', NULL, 0),
+(22, 2, '17201099825', '$2a$10$WIogDysubCe2Tg28yvGE2OZWkrPCfvPO061WHvsVM4DkknWEIpNF2', 'CLINICO', 'ATIVO', 'simone.soares@example.com', NULL, 0),
+(23, 2, '43462797751', '$2a$10$WLKiO7muHGaXfDQcNFPFAuV57Vm.DAFSBlwPuRcX1UARxAiMRzGk6', 'CLINICO', 'ATIVO', 'priscila.ferreira@example.com', NULL, 0),
+(24, 3, '05109027000130', '$2a$10$72b/AwM1uDg6oDIZT8sbIe7E4XECbgev6Zgk4aI69xdFAOTHjq4XC', 'GESTOR', 'ATIVO', 'caio.ramos2@example.com', NULL, 0),
+(25, 3, '65496862884', '$2a$10$5MtSYY9R1rY6gto.5LywJelC14c5ih9xcJ4Vf/PHb04pP4vY.S6mO', 'ASSISTENTE', 'ATIVO', 'bruna.nunes@example.com', NULL, 0),
+(26, 3, '38927667972', '$2a$10$T2mWSLUcNoux6yRWvYXo0..UgzlUrUKc1eI2/zcxOFEN4KUdr7YK.', 'CLINICO', 'ATIVO', 'ana.martins@example.com', NULL, 0),
+(27, 3, '86977163496', '$2a$10$XbMnbz1WSnAfXXTL1qc6rus5v22jaRWNnxOEPEkryWGpS8Rv1s0Qe', 'CLINICO', 'ATIVO', 'cecilia.almeida@example.com', NULL, 0),
+(28, 4, '88783590000117', '$2a$10$8hr45fcQO8elR7/E7uwcmuEaZUB55je5.edc4VAUV6iu1sCWk9ZuO', 'GESTOR', 'ATIVO', 'amanda.ribeiro@example.com', NULL, 0),
+(29, 4, '05591687997', '$2a$10$YLG/vuBOE0xIhi6H3eRYbOM6kx4eHB1WzS5qYEze/MqCz15co.8tC', 'GESTOR', 'ATIVO', 'andre.oliveira@example.com', NULL, 0),
+(30, 4, '31784952079', '$2a$10$J9/IuMPEVfTRvDeEOrHjh.woGB7ZHyRIqgdnbuHEgxefKMraVf9Aa', 'ASSISTENTE', 'ATIVO', 'aline.teixeira@example.com', NULL, 0),
+(31, 4, '93919873548', '$2a$10$7SVd815PZkGhJdupcRs0uexosTJmRjm17D1qPa2AXudmhdeA5h34S', 'ASSISTENTE', 'ATIVO', 'simone.lopes@example.com', NULL, 0),
+(32, 4, '08187851287', '$2a$10$6DKELn6kJXqIwyqvhjnOReBWM/KMcSwx2efadkOvq2E5TOQ7clKs.', 'ASSISTENTE', 'ATIVO', 'sofia.santos@example.com', NULL, 0),
+(33, 4, '92107619956', '$2a$10$FcuIhntqA2/H.OaR4xIHTu290Vi2zvYz5PKy9HkW4N2CY5xgmVtDu', 'CLINICO', 'ATIVO', 'patricia.teixeira@example.com', NULL, 0),
+(34, 4, '56592940816', '$2a$10$bc.4L1rHXuAGqCf2.dwSm.7Ua2lVVBwKGQkb3359UBIQrMa.Mj36m', 'CLINICO', 'ATIVO', 'bruno.martins2@example.com', NULL, 0),
+(35, 4, '07955372557', '$2a$10$CKBDMVq5q132qTkPsQDGweAafTN4pf0PXi7E6NJHr2fyYhAzXjUVG', 'CLINICO', 'ATIVO', 'rodrigo.nunes@example.com', NULL, 0),
+(36, 4, '32094147932', '$2a$10$qHNHxDCZwkdabp8udsXxneJAcWL71rauGQP5cKcvUWq8Uo7wQRaeW', 'CLINICO', 'ATIVO', 'jose.freitas@example.com', NULL, 0),
+(37, 4, '02669996540', '$2a$10$4rcmwkrAPGkTpllul863Su/6w/StzmxAwZTY6D5WB2XaEzGs.Z.Pi', 'CLINICO', 'ATIVO', 'sergio.cardoso@example.com', NULL, 0),
+(38, 5, '08747359000139', '$2a$10$Ni1hdeGEJfRCHuQY4JxKv.oKICaGAn.XT6TKBrUbssUDA7YYiGrCG', 'GESTOR', 'ATIVO', 'fernanda.barbosa@example.com', NULL, 0),
+(39, 5, '12363607538', '$2a$10$IQwPABm0ewXs6YPyC4qc7e9ntYrKT39.S5TLl82pHGWO0u/IHspoS', 'GESTOR', 'ATIVO', 'sofia.carvalho@example.com', NULL, 0),
+(40, 5, '82021704009', '$2a$10$tXZvbgLyyuCV8cZ5lUF8kOg93SwVFBZFev.lzi9hZeye.S8gaxEp.', 'GESTOR', 'ATIVO', 'jose.moreira@example.com', NULL, 0),
+(41, 5, '62706397519', '$2a$10$n395rz52jfm45vb58xYL0O2gLcfU5Cg4dnCnRcuyH9aJ3VblV/66S', 'ASSISTENTE', 'ATIVO', 'otavio.santos2@example.com', NULL, 0),
+(42, 5, '76462870168', '$2a$10$97DbdBVrl4zIpPBc8t2x7uKzVRvMe1bXUN7JNP1b6sYwQTaQ3P.1K', 'ASSISTENTE', 'ATIVO', 'priscila.goncalves@example.com', NULL, 0),
+(43, 5, '02401323600', '$2a$10$wMvSj2o0aA/RyJjn/s7fhO5iKd6ENgNPwntpRCf3FOWT1RnBcrm86', 'ASSISTENTE', 'ATIVO', 'valentina.ramos@example.com', NULL, 0),
+(44, 5, '14045703306', '$2a$10$Lx2JSDUkDCMdCzqvGUGhtOd.o04qYejwm8OWJlHZ/bB711av6g6Wa', 'CLINICO', 'ATIVO', 'leonardo.pinto@example.com', NULL, 0),
+(45, 5, '52266701924', '$2a$10$9v3Wghu5Sr2c6Om34aUTk.Q8YCiCWLMY5a9oLzEfNPa54QNVoSkLq', 'CLINICO', 'ATIVO', 'laura.lopes@example.com', NULL, 0),
+(46, 5, '18106748405', '$2a$10$IEHnyigT.XOkQftXHbumlO/LOSt5bsD1QqKSHnq2W.US93ApFblIO', 'CLINICO', 'ATIVO', 'carolina.machado@example.com', NULL, 0),
+(47, 5, '09523085760', '$2a$10$5XIbuyEnSHTMgJOwozYQTefZIrIAbKTyDg7ywpnZV2RPw9XMFlZS.', 'CLINICO', 'ATIVO', 'caio.batista@example.com', NULL, 0),
+(48, 5, '71152907336', '$2a$10$HWjwBQet3qkLgTptkkFBvOhUrt.RC7J3c2ClhhF79cpPtxLYFqE8W', 'CLINICO', 'ATIVO', 'larissa.cardoso@example.com', NULL, 0),
+(49, 5, '51446956989', '$2a$10$sGtwGpf9KAHOieIe4I9S2upXwZgk7SDNaGnrR87kO/GcpVQ9YuYSu', 'CLINICO', 'ATIVO', 'diego.marques@example.com', NULL, 0);
 
 -- admin_organizacao: 10 linha(s)
 INSERT INTO `admin_organizacao` (id, organizacao_id, usuario_id, nome, cargo, email, is_owner, permissoes, status, created_at) VALUES
-(1, 1, 2, 'Bianca Nascimento Batista', 'Administrador', 'bianca.batista@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_A, '09:00:00') - INTERVAL 7 DAY)),
-(2, 1, 3, 'Gustavo Machado Oliveira', 'Gestor', 'gustavo.oliveira@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_A, '09:00:00') - INTERVAL 7 DAY)),
-(3, 2, 16, 'Tatiane Soares Alves', 'Administrador', 'tatiane.alves@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_B, '09:00:00') - INTERVAL 7 DAY)),
-(4, 2, 17, 'Caio Batista Rocha', 'Gestor', 'caio.rocha@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_B, '09:00:00') - INTERVAL 7 DAY)),
-(5, 3, 24, 'Caio Gomes Ramos', 'Administrador', 'caio.ramos2@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_C, '09:00:00') - INTERVAL 7 DAY)),
-(6, 4, 28, 'Amanda Araújo Ribeiro', 'Administrador', 'amanda.ribeiro@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_D, '09:00:00') - INTERVAL 7 DAY)),
-(7, 4, 29, 'André Moura Oliveira', 'Gestor', 'andre.oliveira@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_D, '09:00:00') - INTERVAL 7 DAY)),
-(8, 5, 38, 'Fernanda Machado Barbosa', 'Administrador', 'fernanda.barbosa@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY)),
-(9, 5, 39, 'Sofia Alves Carvalho', 'Gestor', 'sofia.carvalho@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY)),
-(10, 5, 40, 'José Oliveira Moreira', 'Gestor', 'jose.moreira@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY));
+(1, 1, 2, 'Bianca Nascimento Batista', 'Responsável', 'bianca.batista@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_A, '09:00:00') - INTERVAL 7 DAY)),
+(2, 1, 3, 'Gustavo Machado Oliveira', 'Administrador(a)', 'gustavo.oliveira@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_A, '09:00:00') - INTERVAL 7 DAY)),
+(3, 2, 16, 'Tatiane Soares Alves', 'Responsável', 'tatiane.alves@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_B, '09:00:00') - INTERVAL 7 DAY)),
+(4, 2, 17, 'Caio Batista Rocha', 'Administrador(a)', 'caio.rocha@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_B, '09:00:00') - INTERVAL 7 DAY)),
+(5, 3, 24, 'Caio Gomes Ramos', 'Responsável', 'caio.ramos2@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_C, '09:00:00') - INTERVAL 7 DAY)),
+(6, 4, 28, 'Amanda Araújo Ribeiro', 'Responsável', 'amanda.ribeiro@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_D, '09:00:00') - INTERVAL 7 DAY)),
+(7, 4, 29, 'André Moura Oliveira', 'Administrador(a)', 'andre.oliveira@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_D, '09:00:00') - INTERVAL 7 DAY)),
+(8, 5, 38, 'Fernanda Machado Barbosa', 'Responsável', 'fernanda.barbosa@example.com', 1, NULL, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY)),
+(9, 5, 39, 'Sofia Alves Carvalho', 'Administrador(a)', 'sofia.carvalho@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY)),
+(10, 5, 40, 'José Oliveira Moreira', 'Administrador(a)', 'jose.moreira@example.com', 0, NULL, 'ATIVO', (TIMESTAMP(@ini_E, '09:00:00') - INTERVAL 7 DAY));
 
 -- secretaria: 13 linha(s)
 INSERT INTO `secretaria` (id, organizacao_id, usuario_id, nome, cpf, email, telefone, status) VALUES
