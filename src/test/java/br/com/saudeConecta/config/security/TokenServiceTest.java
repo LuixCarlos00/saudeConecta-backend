@@ -97,6 +97,19 @@ class TokenServiceTest {
         }
 
         @Test
+        @DisplayName("Claim atende: clínico sempre; gestor só com tipo do profissional; assistente nunca")
+        void claimAtende() {
+            assertThat(JWT.decode(tokenService.gerarToken(usuario, 1L, "N", "CLINICO", "MEDICO", false))
+                    .getClaim("atende").asBoolean()).isTrue();
+            assertThat(JWT.decode(tokenService.gerarToken(usuario, 1L, "N", "GESTOR", "DENTISTA", false))
+                    .getClaim("atende").asBoolean()).isTrue();
+            assertThat(JWT.decode(tokenService.gerarToken(usuario, 1L, "N", "GESTOR", null, false))
+                    .getClaim("atende").asBoolean()).isFalse();
+            assertThat(JWT.decode(tokenService.gerarToken(usuario, 1L, "N", "ASSISTENTE", null, false))
+                    .getClaim("atende").asBoolean()).isFalse();
+        }
+
+        @Test
         @DisplayName("Deve gerar token com userId embutido")
         void deveGerarTokenComUserId() {
             String token = tokenService.gerarToken(usuario, 1L, "Dr. Teste", "CLINICO", "MEDICO", false);

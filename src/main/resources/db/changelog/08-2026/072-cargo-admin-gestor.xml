@@ -1,0 +1,30 @@
+<?xml version="1.1" encoding="UTF-8" standalone="no"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                   http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <!-- ================================================================ -->
+    <!-- CARGO DO ADMINISTRADOR: SEMPRE "Gestor"                          -->
+    <!-- O cadastro pedia um cargo (Responsável, Diretor(a), Gerente...)  -->
+    <!-- e o login pede o perfil (Gestor, Clínico, Assistente); as duas   -->
+    <!-- listas não batiam. O cargo deixou de ser escolhido nas telas e   -->
+    <!-- todo administrador, novo ou antigo, passa a ser "Gestor".        -->
+    <!-- Só muda o rótulo em admin_organizacao.cargo; o perfil de acesso  -->
+    <!-- (usuarios.tipo_usuario_novo) não é tocado.                       -->
+    <!-- Idempotente: rodar de novo não muda nada.                        -->
+    <!-- ================================================================ -->
+    <changeSet id="072-001-cargo-admin-gestor" author="equipe-sentinela">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="admin_organizacao"/>
+        </preConditions>
+        <comment>Todo administrador da clínica passa a ter o cargo Gestor</comment>
+
+        <sql>
+            UPDATE admin_organizacao
+               SET cargo = 'Gestor'
+             WHERE cargo IS NULL
+                OR cargo &lt;&gt; 'Gestor';
+        </sql>
+    </changeSet>
+</databaseChangeLog>

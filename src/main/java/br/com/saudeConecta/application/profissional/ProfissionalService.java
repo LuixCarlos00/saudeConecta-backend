@@ -157,30 +157,7 @@ public class ProfissionalService {
         enderecoRepository.save(endereco);
         Usuario usuarioSalvo = usuarioRepository.save(usuario);
 
-        // Processa especialidades se fornecidas
-        Set<Especialidade> especialidades = new HashSet<>();
-        if (request.especialidade() != null && !request.especialidade().isEmpty()) {
-            // Busca especialidade pelo nome (enviado pelo frontend)
-            String nomeEspecialidade = request.especialidade().trim();
-            
-            // Busca especialidade ativa pelo nome e tipo profissional
-            especialidadeRepository.findByTipoProfissional_IdAndNome(tipoProfissional.getId(), nomeEspecialidade)
-                .ifPresentOrElse(
-                    especialidades::add,
-                    () -> {
-                        // Se nao encontrar, cria nova especialidade
-                        log.info("profissional.especialidade criar nome={} tipo={}", nomeEspecialidade, tipoProfissional.getCodigo());
-                        Especialidade novaEspecialidade = Especialidade.builder()
-                            .tipoProfissional(tipoProfissional)
-                            .nome(nomeEspecialidade)
-                            .codigo(nomeEspecialidade.toUpperCase().replace(" ", "_"))
-                            .status((byte) 1)
-                            .build();
-                        especialidadeRepository.save(novaEspecialidade);
-                        especialidades.add(novaEspecialidade);
-                    }
-                );
-        }
+        Set<Especialidade> especialidades = resolverEspecialidades(tipoProfissional, request.especialidade());
 
         Profissional profissional = Profissional.builder()
             .organizacao(organizacao)
@@ -245,6 +222,15 @@ public class ProfissionalService {
 
         // Trocar o e-mail de outro usuário permite tomar a conta pelo "esqueci minha senha"
         tenantHelper.validarGestorOuDono(antes.getUsuario() != null ? antes.getUsuario().getId() : null);
+
+        // Gestor que também atende: nome, e-mail e CPF vêm do cadastro de admin dele e os dados
+        // clínicos são editados em Configurações (só o dono da conta). Editar por aqui deixaria um
+        // e-mail paralelo apontando para o login do gestor.
+        if (antes.getUsuario() != null && !antes.getUsuario().isClinico()) {
+            log.warn("profissional.atualizar negado motivo=GESTOR_QUE_ATENDE profissionalId={}", id);
+            throw new IllegalStateException(
+                    "Este profissional é um gestor que também atende. Edite os dados clínicos em Configurações.");
+        }
 
         // E-mail duplicado desvia o "esqueci minha senha" (que busca por e-mail) para a conta errada
         emailUnicoService.validarEmailLivreParaAtualizacao(dadosAtualizados.email(), antes.getEmail(),
@@ -357,6 +343,13 @@ return resultado ;
         if (usuario == null) {
             throw new IllegalStateException("Profissional nao possui usuario associado");
         }
+        // Gestor que também atende: o usuário é o login do gestor. Excluir aqui apagaria o login
+        // dele; o atendimento é desligado em Configurações (AtendimentoGestorService).
+        if (!usuario.isClinico()) {
+            log.warn("profissional.deletar negado motivo=GESTOR_QUE_ATENDE profissionalId={}", idProfissional);
+            throw new IllegalStateException(
+                    "Este profissional é um gestor que também atende. Desative o atendimento em Configurações.");
+        }
 
         try {
             Long usuarioId = usuario.getId();
@@ -388,6 +381,41 @@ return resultado ;
             log.warn("profissional.deletar negado motivo=RELACIONAMENTOS_EXISTENTES profissionalId={}", idProfissional, e);
             throw new IllegalStateException(errorMessage, e);
         }
+    }
+
+    /**
+     * Especialidade do profissional pelo nome enviado pela tela; cria a especialidade quando ela
+     * ainda não existe para o tipo. Usado no cadastro do clínico e no gestor que também atende.
+     *
+     * @param tipoProfissional tipo do profissional (médico, dentista...)
+     * @param nomeInformado    nome da especialidade; nulo ou vazio devolve conjunto vazio
+     * @return especialidades do profissional
+     */
+    public Set<Especialidade> resolverEspecialidades(TipoProfissional tipoProfissional, String nomeInformado) {
+        Set<Especialidade> especialidades = new HashSet<>();
+        if (nomeInformado != null && !nomeInformado.isEmpty()) {
+            // Busca especialidade pelo nome (enviado pelo frontend)
+            String nomeEspecialidade = nomeInformado.trim();
+            
+            // Busca especialidade ativa pelo nome e tipo profissional
+            especialidadeRepository.findByTipoProfissional_IdAndNome(tipoProfissional.getId(), nomeEspecialidade)
+                .ifPresentOrElse(
+                    especialidades::add,
+                    () -> {
+                        // Se nao encontrar, cria nova especialidade
+                        log.info("profissional.especialidade criar nome={} tipo={}", nomeEspecialidade, tipoProfissional.getCodigo());
+                        Especialidade novaEspecialidade = Especialidade.builder()
+                            .tipoProfissional(tipoProfissional)
+                            .nome(nomeEspecialidade)
+                            .codigo(nomeEspecialidade.toUpperCase().replace(" ", "_"))
+                            .status((byte) 1)
+                            .build();
+                        especialidadeRepository.save(novaEspecialidade);
+                        especialidades.add(novaEspecialidade);
+                    }
+                );
+        }
+        return especialidades;
     }
 
     private String gerarSenhaAleatoria() {

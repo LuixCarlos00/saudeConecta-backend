@@ -1,35 +1,18 @@
 package br.com.saudeConecta.domain.admin;
 
-import java.util.List;
-
 /**
- * Lista única de cargos do administrador da clínica.
+ * Cargo do administrador da clínica.
  *
- * <p>O cargo é guardado como texto (o rótulo exibido), não como código, porque a coluna já era
- * texto livre e aparece direto nas telas e e-mails. Antes cada tela tinha a sua lista
- * (GERENTE, DIRETOR_ADMINISTRATIVO, "Gestor"...) e o valor salvo por uma não aparecia na outra.
- * O front repete esta lista em {@code shared/constants/cargos-admin.ts}; as duas mudam juntas.</p>
+ * <p>Todo administrador tem o mesmo cargo, "Gestor", que é também o nome do perfil escolhido no
+ * login (TipoUsuarioNovo.GESTOR). Antes o cadastro pedia um cargo (Responsável, Diretor(a),
+ * Gerente...) e o login pedia um perfil, e as duas listas não batiam: quem se cadastrava como
+ * "Diretor(a)" não achava essa opção no login. Por isso o cargo deixou de ser escolhido em
+ * qualquer tela e o back grava sempre este valor; a coluna continua existindo só para exibição.</p>
  */
 public final class CargoAdmin {
 
-    public static final String RESPONSAVEL = "Responsável";
-    public static final String DIRETOR = "Diretor(a)";
-    public static final String GERENTE = "Gerente";
-    public static final String ADMINISTRADOR = "Administrador(a)";
-    public static final String COORDENADOR = "Coordenador(a)";
-
-    /** Cargos aceitos, na ordem em que aparecem nas telas. */
-    public static final List<String> VALORES = List.of(RESPONSAVEL, DIRETOR, GERENTE, ADMINISTRADOR, COORDENADOR);
-
-    /**
-     * Expressão para {@code @Pattern} nos DTOs (anotação exige constante de compilação).
-     * Nulo passa no {@code @Pattern}: quem exige o campo usa também {@code @NotBlank}.
-     */
-    public static final String REGEX = "^(Responsável|Diretor\\(a\\)|Gerente|Administrador\\(a\\)|Coordenador\\(a\\))$";
-
-    /** Mensagem de erro de validação, já com as opções. */
-    public static final String MENSAGEM_INVALIDO =
-            "Cargo inválido. Use: Responsável, Diretor(a), Gerente, Administrador(a) ou Coordenador(a)";
+    /** Único cargo do administrador; igual ao rótulo do perfil GESTOR no login. */
+    public static final String GESTOR = "Gestor";
 
     private CargoAdmin() {
     }

@@ -42,6 +42,7 @@ class AdminOrganizacaoAtualizarCompletoTest {
     @Mock private OrganizacaoRepository organizacaoRepository;
     @Mock private EnderecoRepository enderecoRepository;
     @Mock private CacheEvictionService cacheEvictionService;
+    @Mock private br.com.saudeConecta.infrastructure.persistence.repository.ProfissionalRepository profissionalRepository;
 
     @InjectMocks
     private AdminOrganizacaoService service;
@@ -66,23 +67,23 @@ class AdminOrganizacaoAtualizarCompletoTest {
         lenient().when(adminOrganizacaoRepository.save(any())).thenReturn(admin);
     }
 
-    private static AtualizarAdminOrgCompletoRequest request(String nome, String cargo, String email,
+    private static AtualizarAdminOrgCompletoRequest request(String nome, String email,
                                                             String nomeClinica, String razao, String cnpj,
                                                             String tipo, String emailClinica, String telefone,
                                                             String cep, String uf, String municipio, String bairro,
                                                             String rua, Long numero, String complemento) {
-        return new AtualizarAdminOrgCompletoRequest(nome, cargo, email, nomeClinica, razao, cnpj, tipo,
+        return new AtualizarAdminOrgCompletoRequest(nome, email, nomeClinica, razao, cnpj, tipo,
                 emailClinica, telefone, cep, uf, municipio, bairro, rua, numero, complemento);
     }
 
     @Test
     @DisplayName("Todos os campos informados são aplicados e o CNPJ é limpo")
     void aplicaTodosOsCampos() {
-        service.atualizarAdminOrgCompleto(ADMIN_ID, request("Novo", "Gerente", "n@n.com", "Nova Clinica", "Nova Razao",
+        service.atualizarAdminOrgCompleto(ADMIN_ID, request("Novo", "n@n.com", "Nova Clinica", "Nova Razao",
                 "12.345.678/0001-00", "HOSPITAL", "nc@c.com", "1199", "222", "RJ", "Rio", "Copa", "Rua B", 2L, "apto"));
 
         assertThat(admin.getNome()).isEqualTo("Novo");
-        assertThat(admin.getCargo()).isEqualTo("Gerente");
+        assertThat(admin.getCargo()).isEqualTo("Gestor");
         assertThat(admin.getEmail()).isEqualTo("n@n.com");
         assertThat(organizacao.getNome()).isEqualTo("Nova Clinica");
         assertThat(organizacao.getRazaoSocial()).isEqualTo("Nova Razao");
@@ -105,12 +106,13 @@ class AdminOrganizacaoAtualizarCompletoTest {
     @Test
     @DisplayName("Textos em branco são ignorados onde há checagem de branco; vazio é aceito onde só há checagem de nulo")
     void brancoVersusNulo() {
-        service.atualizarAdminOrgCompleto(ADMIN_ID, request("  ", "", " ", "  ", "", "  ", " ", "", "",
+        service.atualizarAdminOrgCompleto(ADMIN_ID, request("  ", " ", "  ", "", "  ", " ", "", "",
                 "", "", "", "", "", null, ""));
 
         // Ignoram branco
         assertThat(admin.getNome()).isEqualTo("Admin");
-        assertThat(admin.getCargo()).isEqualTo("Cargo");
+        // Cargo antigo é regravado como "Gestor" em qualquer atualização
+        assertThat(admin.getCargo()).isEqualTo("Gestor");
         assertThat(admin.getEmail()).isEqualTo("a@a.com");
         assertThat(organizacao.getNome()).isEqualTo("Clinica");
         assertThat(organizacao.getCnpj()).isEqualTo("123");
@@ -133,7 +135,7 @@ class AdminOrganizacaoAtualizarCompletoTest {
     void semEndereco() {
         organizacao.setEndereco(null);
 
-        service.atualizarAdminOrgCompleto(ADMIN_ID, request(null, null, null, "Outra", null, null, null, null, null,
+        service.atualizarAdminOrgCompleto(ADMIN_ID, request(null, null, "Outra", null, null, null, null, null,
                 "999", null, null, null, null, null, null));
 
         assertThat(organizacao.getNome()).isEqualTo("Outra");
@@ -146,7 +148,7 @@ class AdminOrganizacaoAtualizarCompletoTest {
     void semOrganizacao() {
         admin.setOrganizacao(null);
 
-        service.atualizarAdminOrgCompleto(ADMIN_ID, request("Novo", null, null, "Outra", null, null, null, null, null,
+        service.atualizarAdminOrgCompleto(ADMIN_ID, request("Novo", null, "Outra", null, null, null, null, null,
                 null, null, null, null, null, null, null));
 
         assertThat(admin.getNome()).isEqualTo("Novo");
@@ -159,7 +161,7 @@ class AdminOrganizacaoAtualizarCompletoTest {
     @DisplayName("Tipo de clínica inválido lança IllegalArgumentException")
     void tipoInvalido() {
         assertThatThrownBy(() -> service.atualizarAdminOrgCompleto(ADMIN_ID,
-                request(null, null, null, null, null, null, "INEXISTENTE", null, null,
+                request(null, null, null, null, null, "INEXISTENTE", null, null,
                         null, null, null, null, null, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
     }

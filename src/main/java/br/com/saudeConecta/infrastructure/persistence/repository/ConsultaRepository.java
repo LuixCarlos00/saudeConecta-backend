@@ -414,4 +414,16 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long>, JpaSp
            " GROUP BY o.id, o.nome, p.tipo, a.status ORDER BY COUNT(c) DESC, o.id ASC")
     List<PlataformaProjecoes.ConsultasPorClinica> buscarTopClinicasPorConsultas(
             @Param("inicio") LocalDateTime inicio, @Param("fim") LocalDateTime fim, Pageable pageable);
+
+    /**
+     * Conta as consultas de um profissional a partir de um instante, nos status informados.
+     * Usado para avisar quantas consultas futuras um gestor tem antes de desligar o atendimento dele.
+     *
+     * @param profissionalId id do profissional
+     * @param inicio         instante inicial (inclusive)
+     * @param status         status considerados (ex.: AGENDADA, CONFIRMADA)
+     * @return quantidade de consultas
+     */
+    long countByProfissional_IdAndDataHoraGreaterThanEqualAndStatusIn(Long profissionalId, LocalDateTime inicio,
+                                                                      java.util.Collection<StatusConsulta> status);
 }

@@ -119,6 +119,19 @@ class ConsultaAgendamentoServiceTest {
         }
 
         @Test
+        @DisplayName("Profissional inativo (bloqueado ou gestor com atendimento desligado) não recebe consulta nova")
+        void profissionalInativoNaoRecebeConsulta() {
+            profissional.setStatus(br.com.saudeConecta.domain.profissional.StatusProfissional.INATIVO);
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(organizacaoRepository.findById(ORG_ID)).thenReturn(Optional.of(organizacao));
+            when(profissionalRepository.buscarClinicoIdByOrg(5L, ORG_ID)).thenReturn(Optional.of(profissional));
+
+            assertThatThrownBy(() -> consultaAgendamentoService.cadastrarConsultaByOrg(requestValido))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("inativo");
+            verify(consultaRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("Deve usar duração do profissional quando duracaoMinutos for nulo")
         void deveUsarDuracaoDoProfissionalQuandoNula() {
             AgendarConsultaRequest requestSemDuracao = new AgendarConsultaRequest(
@@ -681,6 +694,37 @@ class ConsultaAgendamentoServiceTest {
                     45, "Obs atualizada", null,
                     BigDecimal.valueOf(200), null
             );
+        }
+
+        @Test
+        @DisplayName("Remarcar para outro horário com profissional inativo é recusado")
+        void remarcarComProfissionalInativoRecusa() {
+            profissional.setStatus(br.com.saudeConecta.domain.profissional.StatusProfissional.INATIVO);
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(consultaRepository.findByIdAndOrganizacao_Id(100L, ORG_ID)).thenReturn(Optional.of(consultaAgendada));
+            when(profissionalRepository.buscarClinicoIdByOrg(5L, ORG_ID)).thenReturn(Optional.of(profissional));
+            when(pacienteRepository.findByPaciCodigoAndOrganizacao_IdWithEndereco(20L, ORG_ID)).thenReturn(Optional.of(paciente));
+
+            assertThatThrownBy(() -> consultaAgendamentoService.atualizarConsultaByOrg(100L, requestAtualizar))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("inativo");
+            verify(consultaRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Profissional inativo: mexer na consulta que ele já tinha, no mesmo horário, continua permitido")
+        void mesmoHorarioComProfissionalInativoPermite() {
+            profissional.setStatus(br.com.saudeConecta.domain.profissional.StatusProfissional.INATIVO);
+            consultaAgendada.setProfissional(profissional);
+            AtualizarConsultaRequest mesmoHorario = new AtualizarConsultaRequest(
+                    5L, 20L, null, consultaAgendada.getDataHora(), 45, "Obs", null, BigDecimal.valueOf(200), null);
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(consultaRepository.findByIdAndOrganizacao_Id(100L, ORG_ID)).thenReturn(Optional.of(consultaAgendada));
+            when(profissionalRepository.buscarClinicoIdByOrg(5L, ORG_ID)).thenReturn(Optional.of(profissional));
+            when(pacienteRepository.findByPaciCodigoAndOrganizacao_IdWithEndereco(20L, ORG_ID)).thenReturn(Optional.of(paciente));
+            lenient().when(consultaRepository.save(any(Consulta.class))).thenReturn(consultaAgendada);
+            lenient().when(historicoRepository.save(any())).thenReturn(null);
+
+            assertThat(consultaAgendamentoService.atualizarConsultaByOrg(100L, mesmoHorario)).isNotNull();
         }
 
         @Test

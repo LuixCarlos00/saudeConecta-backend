@@ -186,4 +186,7 @@
 
     <!-- Primeiro acesso: a senha enviada por e-mail no cadastro so serve para escolher a definitiva -->
     <include file="db/changelog/08-2026/071-usuario-deve-trocar-senha.xml"/>
+
+    <!-- Cargo do administrador: sempre "Gestor", o mesmo nome do perfil escolhido no login -->
+    <include file="db/changelog/08-2026/072-cargo-admin-gestor.xml"/>
 </databaseChangeLog>

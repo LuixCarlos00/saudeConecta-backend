@@ -19,12 +19,16 @@
 
         <div class="destaque">
             <div class="item">
-                <span class="rotulo">Login (CPF):</span><br>
+                <span class="rotulo">Login (CPF/CNPJ):</span><br>
                 <span class="valor" th:text="${login}">00000000000</span>
             </div>
             <div class="item">
                 <span class="rotulo">Senha:</span><br>
                 <span class="valor" th:text="${senha}">********</span>
+            </div>
+            <div class="item" th:if="${perfilLogin != null}">
+                <span class="rotulo">Perfil (selecione no login):</span><br>
+                <span class="valor" th:text="${perfilLogin}">Gestor</span>
             </div>
         </div>
 
@@ -35,8 +39,8 @@
             <ul>
                 <li>Recomendamos que você altere sua senha no primeiro acesso.</li>
                 <li>Não compartilhe suas credenciais com terceiros.</li>
-                <li th:if="${tipoUsuario == 'Administrador'}">Como administrador, você tem acesso completo ao sistema.</li>
-                <li th:unless="${tipoUsuario == 'Administrador'}">Em caso de dúvidas, entre em contato com o suporte.</li>
+                <li th:if="${tipoUsuario == 'Gestor'}">Como gestor, você tem acesso completo ao sistema.</li>
+                <li th:unless="${tipoUsuario == 'Gestor'}">Em caso de dúvidas, entre em contato com o suporte.</li>
             </ul>
         </div>
 

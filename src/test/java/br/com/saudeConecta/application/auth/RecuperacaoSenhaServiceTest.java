@@ -122,6 +122,20 @@ class RecuperacaoSenhaServiceTest {
         }
 
         @Test
+        @DisplayName("Profissional de gestor que também atende não serve de e-mail para recuperar a conta")
+        void profissionalDeGestorNaoRecupera() {
+            admin.setTipoUsuarioNovo(br.com.saudeConecta.domain.usuario.TipoUsuarioNovo.GESTOR);
+            when(profissionalRepository.findAllByEmail(EMAIL))
+                    .thenReturn(List.of(Profissional.builder().nome("Ana").usuario(admin).build()));
+            when(secretariaRepository.findAllByEmail(EMAIL)).thenReturn(List.of());
+            when(adminOrganizacaoRepository.findAllByEmail(EMAIL)).thenReturn(List.of());
+            when(usuarioRepository.findAllByEmailAndOrganizacaoIsNull(EMAIL)).thenReturn(List.of());
+
+            assertThat(service.solicitar(EMAIL)).isZero();
+            verify(tokenRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("Pedido novo invalida os links pendentes do mesmo usuário antes de gerar outro")
         void invalidaPendentes() {
             semContasNasTabelasDePerfil();

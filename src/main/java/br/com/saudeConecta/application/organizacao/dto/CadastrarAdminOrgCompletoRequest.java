@@ -1,11 +1,9 @@
 package br.com.saudeConecta.application.organizacao.dto;
 
-import br.com.saudeConecta.domain.admin.CargoAdmin;
 import br.com.saudeConecta.config.web.SafeInput;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -14,11 +12,11 @@ import jakarta.validation.constraints.Size;
  *
  * Para tipoPessoa = JURIDICA: Login é o CNPJ, campos da empresa são obrigatórios
  * Para tipoPessoa = FISICA: Login é o CPF, campos da empresa são opcionais
+ * O cargo não é recebido: todo administrador é gravado como "Gestor" (ver CargoAdmin).
  *
  * @param tipoPessoa     Tipo de pessoa (FISICA ou JURIDICA)
  * @param nome           Nome do administrador
  * @param cpf            CPF do administrador (usado como login quando tipoPessoa=FISICA)
- * @param cargo          Cargo do administrador, um de {@link CargoAdmin#VALORES}
  * @param email          Email do administrador
  * @param nomeClinica    Nome da organização/clínica (obrigatório para JURIDICA)
  * @param razaoSocial    Razão social da organização (obrigatório para JURIDICA)
@@ -49,10 +47,6 @@ public record CadastrarAdminOrgCompletoRequest(
     @NotBlank(message = "CPF é obrigatório")
     @Size(max = 14, message = "CPF deve ter no máximo 14 caracteres")
     String cpf,
-
-    @NotBlank(message = "Cargo é obrigatório")
-    @Pattern(regexp = CargoAdmin.REGEX, message = CargoAdmin.MENSAGEM_INVALIDO)
-    String cargo,
 
     @NotBlank(message = "Email é obrigatório")
     @Email(message = "Email inválido")

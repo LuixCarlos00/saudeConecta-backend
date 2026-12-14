@@ -1,5 +1,6 @@
 package br.com.saudeConecta.application.notificacao;
 
+import br.com.saudeConecta.domain.usuario.TipoUsuarioNovo;
 import br.com.saudeConecta.config.logging.MascaraLog;
 import br.com.saudeConecta.infrastructure.email.EmailRetryService;
 import br.com.saudeConecta.infrastructure.email.EmailTemplateService;
@@ -29,7 +30,13 @@ import java.util.concurrent.Executor;
 @Service
 @Slf4j
 public class EmailNotificacaoService {
+    /** Chave da mensageria para e-mails do administrador (TipoMensagem EMAIL_CREDENCIAIS_ADMINISTRADOR). */
     private static final String PERFIL_ADMINISTRADOR = "Administrador";
+    /**
+     * Rótulo do administrador no e-mail de credenciais. É o mesmo nome do perfil que ele escolhe
+     * no login (TipoUsuarioNovo.GESTOR); antes o e-mail dizia "Administrador" e a tela pedia "Gestor".
+     */
+    private static final String ROTULO_GESTOR = "Gestor";
 
     private static final String TEMPLATE_CREDENCIAIS = "email-credenciais";
     private static final String TEMPLATE_RECUPERACAO = "email-recuperacao-senha";
@@ -70,8 +77,8 @@ public class EmailNotificacaoService {
     @Async
     public void enviarCredenciaisAdministrador(String email, String nome, String login,
                                                 String senha, Long organizacaoId, Long adminOrgId) {
-        enviarCredenciais(new CredenciaisEmail(email, nome, login, senha, PERFIL_ADMINISTRADOR,
-                null, organizacaoId, adminOrgId));
+        enviarCredenciais(new CredenciaisEmail(email, nome, login, senha, ROTULO_GESTOR,
+                ROTULO_GESTOR, null, organizacaoId, adminOrgId));
     }
 
     /**
@@ -89,7 +96,7 @@ public class EmailNotificacaoService {
     public void enviarCredenciaisClinico(String email, String nome, String login, String senha,
                                           String nomeOrganizacao, Long organizacaoId, Long profissionalId) {
         enviarCredenciais(new CredenciaisEmail(email, nome, login, senha, "Médico",
-                nomeOrganizacao, organizacaoId, profissionalId));
+                TipoUsuarioNovo.CLINICO.getDescricao(), nomeOrganizacao, organizacaoId, profissionalId));
     }
 
     /**
@@ -106,7 +113,7 @@ public class EmailNotificacaoService {
     public void enviarCredenciaisSecretaria(String email, String nome, String login, String senha,
                                              Long organizacaoId, Long secretariaId) {
         enviarCredenciais(new CredenciaisEmail(email, nome, login, senha, "Secretária",
-                null, organizacaoId, secretariaId));
+                TipoUsuarioNovo.ASSISTENTE.getDescricao(), null, organizacaoId, secretariaId));
     }
 
     /**
@@ -320,7 +327,7 @@ public class EmailNotificacaoService {
     public void enviarCredenciaisPaciente(String email, String nome, String login, String senha,
                                            Long organizacaoId, Long pacienteId) {
         enviarCredenciais(new CredenciaisEmail(email, nome, login, senha, "Paciente",
-                null, organizacaoId, pacienteId));
+                null, null, organizacaoId, pacienteId));
     }
 
     /**
@@ -346,6 +353,7 @@ public class EmailNotificacaoService {
                 variaveis.put("login", login);
                 variaveis.put("senha", senha);
                 variaveis.put("tipoUsuario", tipoUsuario);
+                variaveis.put("perfilLogin", dados.perfilLogin());
                 variaveis.put("nomeOrganizacao", dados.nomeOrganizacao());
 
                 String corpoHtml = emailTemplateService.renderizar(TEMPLATE_CREDENCIAIS, variaveis);
@@ -369,13 +377,14 @@ public class EmailNotificacaoService {
      * @param nome            nome do destinatário
      * @param login           login de acesso
      * @param senha           senha gerada
-     * @param tipoUsuario     label amigável do perfil (Administrador, Médico, Secretária, Paciente)
+     * @param tipoUsuario     label amigável do cadastro (Gestor, Médico, Secretária, Paciente)
+     * @param perfilLogin     perfil a escolher na tela de login (Gestor, Clínico, Assistente); nulo quando não há
      * @param nomeOrganizacao nome da organização (pode ser nulo)
      * @param organizacaoId   ID da organização
      * @param entidadeId      ID da entidade destinatária
      */
     private record CredenciaisEmail(String email, String nome, String login, String senha,
-                                    String tipoUsuario, String nomeOrganizacao,
+                                    String tipoUsuario, String perfilLogin, String nomeOrganizacao,
                                     Long organizacaoId, Long entidadeId) {
     }
 
@@ -384,7 +393,7 @@ public class EmailNotificacaoService {
      */
     private String resolverTipoMensageria(String tipoUsuario) {
         return switch (tipoUsuario) {
-            case PERFIL_ADMINISTRADOR -> "administrador";
+            case ROTULO_GESTOR -> "administrador";
             case "Médico" -> "medico";
             case "Secretária" -> "secretaria";
             case "Paciente" -> "paciente";

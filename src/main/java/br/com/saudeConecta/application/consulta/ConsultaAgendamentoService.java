@@ -14,6 +14,7 @@ import br.com.saudeConecta.domain.paciente.Paciente;
 import br.com.saudeConecta.domain.pagamento.FormaPagamento;
 import br.com.saudeConecta.domain.profissional.Especialidade;
 import br.com.saudeConecta.domain.profissional.Profissional;
+import br.com.saudeConecta.domain.profissional.StatusProfissional;
 import br.com.saudeConecta.domain.usuario.Usuario;
 import br.com.saudeConecta.infrastructure.persistence.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -77,6 +78,7 @@ public class ConsultaAgendamentoService {
 
         Profissional profissional = profissionalRepository.buscarClinicoIdByOrg(request.profissionalId(), orgId)
             .orElseThrow(() -> new IllegalArgumentException("Profissional não encontrado"));
+        validarProfissionalAtivo(profissional);
 
         // Paciente de outra clínica responde como inexistente
         Paciente paciente = pacienteRepository.findByPaciCodigoAndOrganizacao_IdWithEndereco(request.pacienteId(), orgId)
@@ -349,6 +351,15 @@ public class ConsultaAgendamentoService {
         Paciente paciente = pacienteRepository.findByPaciCodigoAndOrganizacao_IdWithEndereco(request.pacienteId(), orgId)
             .orElseThrow(() -> new IllegalArgumentException("Paciente não encontrado"));
 
+        // Mudar o profissional ou o horário para um inativo é marcar consulta nova para quem não atende;
+        // mexer só no status (cancelar, realizar) da consulta que ele já tinha continua permitido.
+        boolean trocouProfissional = consulta.getProfissional() == null
+                || !profissional.getId().equals(consulta.getProfissional().getId());
+        boolean trocouHorario = request.dataHora() != null && !request.dataHora().equals(consulta.getDataHora());
+        if (trocouProfissional || trocouHorario) {
+            validarProfissionalAtivo(profissional);
+        }
+
         // Status pedido passa pela mesma regra de transição do PATCH /status; igual ao atual é no-op.
         StatusConsulta novoStatus = resolverNovoStatus(consulta, request.status());
 
@@ -571,5 +582,18 @@ public class ConsultaAgendamentoService {
     private Optional<Consulta> buscarDaOrganizacao(Long id) {
         Long orgId = tenantHelper.getCurrentTenantId();
         return consultaRepository.findByIdAndOrganizacao_Id(id, orgId);
+    }
+
+    /**
+     * Profissional inativo (bloqueado ou gestor com atendimento desligado) não recebe consulta nova.
+     *
+     * @param profissional profissional escolhido
+     * @throws IllegalStateException se estiver inativo
+     */
+    private void validarProfissionalAtivo(Profissional profissional) {
+        if (StatusProfissional.INATIVO.equals(profissional.getStatus())) {
+            log.warn("consulta.agendar negado motivo=PROFISSIONAL_INATIVO profissionalId={}", profissional.getId());
+            throw new IllegalStateException("Este profissional está inativo e não recebe novas consultas.");
+        }
     }
 }

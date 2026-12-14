@@ -309,6 +309,21 @@ class ProfissionalServiceTest {
         }
 
         @Test
+        @DisplayName("Profissional de gestor que também atende só é editado em Configurações")
+        void profissionalDeGestorNaoEditaPorAqui() {
+            usuario.setTipoUsuarioNovo(TipoUsuarioNovo.GESTOR);
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(profissionalRepository.buscarClinicoIdByOrg(PROF_ID, ORG_ID))
+                    .thenReturn(Optional.of(profissional));
+
+            assertThatThrownBy(() -> profissionalService.atualizarClinicoIdByOrg(PROF_ID, request))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Configurações");
+            assertThat(profissional.getEmail()).isNotEqualTo("dr.atualizado@teste.com");
+            verify(profissionalRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("Sem ser gestor nem o dono, a atualização é negada antes de qualquer alteração")
         void naoGestorNemDonoEhNegado() {
             when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
@@ -533,6 +548,21 @@ class ProfissionalServiceTest {
             verify(mensageriaRepository).deleteAll(mensagens);
             verify(profissionalRepository).delete(profissional);
             verify(usuarioRepository).delete(usuario);
+        }
+
+        @Test
+        @DisplayName("Não exclui o profissional de um gestor que também atende (apagaria o login do gestor)")
+        void naoExcluiProfissionalDeGestor() {
+            usuario.setTipoUsuarioNovo(TipoUsuarioNovo.GESTOR);
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(profissionalRepository.buscarClinicoIdByOrg(PROF_ID, ORG_ID))
+                    .thenReturn(Optional.of(profissional));
+
+            assertThatThrownBy(() -> profissionalService.deletarClinicoIdByOrg(PROF_ID))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Configurações");
+            verify(profissionalRepository, never()).delete(any());
+            verify(usuarioRepository, never()).delete(any());
         }
 
         @Test

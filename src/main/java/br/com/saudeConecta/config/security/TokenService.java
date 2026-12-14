@@ -26,6 +26,8 @@ public class TokenService {
     private static final String CLAIM_PERFIL = "perfil";
     private static final String CLAIM_TIPO_PROFISSIONAL = "tipoProfissional";
     private static final String CLAIM_DEVE_TROCAR_SENHA = "deveTrocarSenha";
+    /** Se o usuário atende pacientes: clínico, ou gestor com cadastro de profissional ativo. */
+    private static final String CLAIM_ATENDE = "atende";
 
     @Value("${api.security.token.secret}")
     private String secret;
@@ -65,9 +67,15 @@ public class TokenService {
                 .withClaim(CLAIM_PERFIL, perfil)
                 .withClaim(CLAIM_TIPO_PROFISSIONAL, tipoProfissional)
                 .withClaim(CLAIM_DEVE_TROCAR_SENHA, deveTrocarSenha)
+                .withClaim(CLAIM_ATENDE, atende(perfil, tipoProfissional))
                 .withAudience(autorizacao)
                 .withExpiresAt(calcularDataExpiracao())
                 .sign(Algorithm.HMAC256(secret));
+    }
+
+    /** Clínico sempre atende; gestor só quando o login trouxe o tipo do profissional dele. */
+    private static boolean atende(String perfil, String tipoProfissional) {
+        return "CLINICO".equals(perfil) || ("GESTOR".equals(perfil) && tipoProfissional != null);
     }
 
     private Instant calcularDataExpiracao() {

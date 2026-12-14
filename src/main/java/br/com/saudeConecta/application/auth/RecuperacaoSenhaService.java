@@ -170,7 +170,12 @@ public class RecuperacaoSenhaService {
     private Map<Long, ContaRecuperavel> buscarContas(String email) {
         // LinkedHashMap por id: a mesma conta achada em duas tabelas recebe um link só
         Map<Long, ContaRecuperavel> contas = new LinkedHashMap<>();
-        adicionar(contas, profissionalRepository.findAllByEmail(email), Profissional::getUsuario, Profissional::getNome);
+        // Profissional de gestor que também atende fica de fora: a conta dele é achada pelo e-mail
+        // do cadastro de admin, a única fonte do e-mail do gestor
+        adicionar(contas, profissionalRepository.findAllByEmail(email).stream()
+                        .filter(p -> p.getUsuario() == null || p.getUsuario().isClinico())
+                        .toList(),
+                Profissional::getUsuario, Profissional::getNome);
         adicionar(contas, secretariaRepository.findAllByEmail(email), Secretaria::getUsuario, Secretaria::getNome);
         adicionar(contas, adminOrganizacaoRepository.findAllByEmail(email), AdminOrganizacao::getUsuario, AdminOrganizacao::getNome);
         adicionar(contas, usuarioRepository.findAllByEmailAndOrganizacaoIsNull(email), Function.identity(), u -> NOME_PADRAO);

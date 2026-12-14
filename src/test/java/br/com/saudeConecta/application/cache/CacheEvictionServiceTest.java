@@ -36,6 +36,22 @@ class CacheEvictionServiceTest {
     }
 
     @Test
+    @DisplayName("Lista de profissionais da clínica: limpa lista, contagem e os dois filtros; null não faz nada")
+    void profissionaisDaOrganizacao() {
+        when(cacheManager.getCache("profissionais-org")).thenReturn(cache);
+
+        service.evictProfissionaisOrg(7L);
+        service.evictProfissionaisOrg(null);
+
+        verify(cache).evict("org-7");
+        verify(cache).evict("count-org-7");
+        verify(cache).evict("org-7-filtro-ATIVO");
+        verify(cache).evict("org-7-filtro-ALL");
+        verify(cache).evict("count-global");
+        verifyNoMoreInteractions(cache);
+    }
+
+    @Test
     @DisplayName("Com transação ativa: só evict depois do commit")
     void comTransacaoEvictAposCommit() {
         when(cacheManager.getCache(any())).thenReturn(cache);

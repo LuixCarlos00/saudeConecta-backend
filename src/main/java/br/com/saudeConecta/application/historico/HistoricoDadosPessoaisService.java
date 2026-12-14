@@ -193,6 +193,33 @@ public class HistoricoDadosPessoaisService {
      * @param antes        objeto com estado ANTES da atualização
      * @param depois       objeto com estado DEPOIS da atualização (já salvo)
      */
+    /**
+     * Registra a mudança de um campo específico, mesmo que ele esteja entre os ignorados pela
+     * comparação automática (ex.: o status de um profissional ao ligar ou desligar o atendimento).
+     * Valores iguais não geram registro.
+     *
+     * @param organizacaoId organização dona do registro (explícita: o ROOT não tem tenant no contexto)
+     * @param entidade      tipo da entidade
+     * @param idEntidade    ID do registro alterado
+     * @param idUsuario     usuário que fez a alteração
+     * @param campo         nome do campo
+     * @param valorAntes    valor anterior (pode ser nulo)
+     * @param valorDepois   valor novo (pode ser nulo)
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registrarCampo(Long organizacaoId, EntidadeTipo entidade, Long idEntidade, Long idUsuario,
+                               String campo, Object valorAntes, Object valorDepois) {
+        if (saoIguais(valorAntes, valorDepois) || organizacaoId == null || idUsuario == null) {
+            return;
+        }
+        Organizacao organizacao = organizacaoRepository.findById(organizacaoId)
+                .orElseThrow(() -> new IllegalStateException("Organização não encontrada: " + organizacaoId));
+        Usuario usuario = usuarioRepository.findById(idUsuario)
+                .orElseThrow(() -> new IllegalStateException("Usuário não encontrado: " + idUsuario));
+        historicoRepository.save(montarRegistro(organizacao, usuario, entidade, idEntidade, campo, valorAntes, valorDepois));
+        log.debug("historico.registrar ok campo={} entidade={} entidadeId={}", campo, entidade, idEntidade);
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void registrarAlteracoesDeObjeto(EntidadeTipo entidade, Long idEntidade,
                                             Long idUsuario, Object antes, Object depois) {

@@ -258,6 +258,42 @@ class AutenticacaoServiceTest {
     }
 
     @Test
+    @DisplayName("Gestor que também atende recebe o tipo do profissional no token")
+    void gestorQueAtendeRecebeTipoProfissional() {
+        Usuario gestor = gestorDaClinica(10L);
+        loginNormalDe(gestor);
+        when(assinaturaTenantRepository.findAssinaturaVigenteByOrganizacaoId(10L))
+                .thenReturn(Optional.of(AssinaturaTenant.builder().status(StatusAssinatura.SUSPENSA).build()));
+        when(profissionalRepository.findByUsuarioIdWithRelations(gestor.getId())).thenReturn(Optional.of(
+                br.com.saudeConecta.domain.profissional.Profissional.builder()
+                        .status(br.com.saudeConecta.domain.profissional.StatusProfissional.ATIVO)
+                        .tipoProfissional(br.com.saudeConecta.domain.profissional.TipoProfissional.builder()
+                                .codigo("DENTISTA").build())
+                        .build()));
+        when(tokenService.gerarToken(any(Usuario.class), eq(10L), any(), eq("GESTOR"), eq("DENTISTA"), anyBoolean()))
+                .thenReturn("jwt");
+
+        assertThat(service.autenticar(new DadosLoginUsuario("gestor", "s", null), "ip").token()).isEqualTo("jwt");
+    }
+
+    @Test
+    @DisplayName("Gestor com atendimento desligado não recebe tipo do profissional")
+    void gestorComAtendimentoInativoNaoRecebeTipo() {
+        Usuario gestor = gestorDaClinica(10L);
+        loginNormalDe(gestor);
+        when(assinaturaTenantRepository.findAssinaturaVigenteByOrganizacaoId(10L))
+                .thenReturn(Optional.of(AssinaturaTenant.builder().status(StatusAssinatura.SUSPENSA).build()));
+        when(profissionalRepository.findByUsuarioIdWithRelations(gestor.getId())).thenReturn(Optional.of(
+                br.com.saudeConecta.domain.profissional.Profissional.builder()
+                        .status(br.com.saudeConecta.domain.profissional.StatusProfissional.INATIVO)
+                        .build()));
+        when(tokenService.gerarToken(any(Usuario.class), eq(10L), any(), eq("GESTOR"), isNull(), anyBoolean()))
+                .thenReturn("jwt");
+
+        assertThat(service.autenticar(new DadosLoginUsuario("gestor", "s", null), "ip").token()).isEqualTo("jwt");
+    }
+
+    @Test
     @DisplayName("Clínica CANCELADA: recusa PLANO_SEM_ACESSO com o status na mensagem")
     void canceladaRecusa() {
         loginNormalDe(gestorDaClinica(10L));

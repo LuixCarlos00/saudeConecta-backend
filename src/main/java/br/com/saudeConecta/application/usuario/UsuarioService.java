@@ -38,6 +38,7 @@ public class UsuarioService   {
     private final CacheEvictionService cacheEvictionService;
     private final TenantHelper tenantHelper;
     private final LimitePlanoService limitePlanoService;
+    private final br.com.saudeConecta.application.historico.HistoricoDadosPessoaisService historicoDadosPessoaisService;
 
     public UsuarioService(
              PasswordEncoder passwordEncoder,
@@ -48,7 +49,8 @@ public class UsuarioService   {
             UsuarioRepository usuarioRepository,
             CacheEvictionService cacheEvictionService,
             TenantHelper tenantHelper,
-            LimitePlanoService limitePlanoService) {
+            LimitePlanoService limitePlanoService,
+            br.com.saudeConecta.application.historico.HistoricoDadosPessoaisService historicoDadosPessoaisService) {
          this.passwordEncoder = passwordEncoder;
          this.profissionalRepository = profissionalRepository;
         this.adminOrganizacaoRepository = adminOrganizacaoRepository;
@@ -58,6 +60,7 @@ public class UsuarioService   {
         this.cacheEvictionService = cacheEvictionService;
         this.tenantHelper = tenantHelper;
         this.limitePlanoService = limitePlanoService;
+        this.historicoDadosPessoaisService = historicoDadosPessoaisService;
     }
 
     @Transactional
@@ -128,16 +131,24 @@ public class UsuarioService   {
                                          boolean isSuperAdmin, Long organizacaoId) {
         Long orgIdPerfil = isSuperAdmin ? usuario.getOrganizacaoId() : organizacaoId;
 
+        // Só o ROOT bloqueia o dono: outro gestor tiraria o dono da conta, e o próprio dono se trancaria
+        // para fora (e a clínica ficaria sem quem libera o atendimento)
+        if (!isSuperAdmin && ehDonoDaConta(usuario.getId(), orgIdPerfil)) {
+            log.warn("usuario.bloquear negado motivo=ALVO_DONO usuarioId={} organizacaoId={}", usuario.getId(), orgIdPerfil);
+            throw new IllegalStateException("O acesso do dono da conta não pode ser bloqueado pela clínica.");
+        }
+
         // Reativar ocupa uma vaga do plano, igual a um cadastro novo
         if (novoStatus == StatusUsuario.ATIVO && !usuario.isEnabled()) {
             validarLimiteParaReativar(usuario.getTipoUsuarioNovo(), orgIdPerfil);
         }
 
+        // Perfil antes do login: se o cadastro não for desta pessoa, nada é gravado
+        atualizarStatusPerfil(codigoPerfil, orgIdPerfil, usuario.getId(), usuario.getTipoUsuarioNovo(), novoStatus);
+
         usuario.setStatus(novoStatus);
         usuario.setMotivoBloqueio(novoStatus == StatusUsuario.INATIVO ? MotivoBloqueio.INDIVIDUAL : null);
         usuarioRepository.save(usuario);
-
-        atualizarStatusPerfil(codigoPerfil, orgIdPerfil, usuario.getTipoUsuarioNovo(), novoStatus);
     }
 
     /**
@@ -190,6 +201,32 @@ public class UsuarioService   {
         }
     }
 
+    /**
+     * Gestor bloqueado que também atendia: o cadastro de profissional fica inativo, para liberar a
+     * vaga do plano e sumir da lista de marcar consulta. O desbloqueio não religa o atendimento:
+     * o dono da conta libera de novo em Configurações (o plano pode ter enchido nesse meio tempo).
+     */
+    private void desligarAtendimentoDoGestor(AdminOrganizacao admin) {
+        if (admin.getUsuario() == null) {
+            return;
+        }
+        profissionalRepository.findByUsuario_Id(admin.getUsuario().getId())
+                .filter(p -> p.getStatus() == StatusProfissional.ATIVO)
+                .ifPresent(p -> {
+                    p.setStatus(StatusProfissional.INATIVO);
+                    profissionalRepository.save(p);
+                    // Desligar pelo bloqueio também fica no histórico, como desligar em Configurações
+                    historicoDadosPessoaisService.registrarCampo(
+                            p.getOrganizacao() != null ? p.getOrganizacao().getId() : null,
+                            br.com.saudeConecta.domain.historicodadospessoais.EntidadeTipo.PROFISSIONAL, p.getId(),
+                            tenantHelper.getCurrentUserId(), "status", StatusProfissional.ATIVO, StatusProfissional.INATIVO);
+                    // Sai já da lista de marcar consulta (sem esperar o tempo do cache)
+                    cacheEvictionService.evictProfissionaisOrg(p.getOrganizacao() != null ? p.getOrganizacao().getId() : null);
+                    log.info("usuario.bloquear atendimento do gestor desligado adminId={} profissionalId={}",
+                            admin.getId(), p.getId());
+                });
+    }
+
     /** Bloqueio atinge quem está ativo; desbloqueio só reativa quem a própria cascata bloqueou. */
     private boolean afetadoPelaCascata(Usuario u, boolean bloqueando) {
         if (bloqueando) {
@@ -220,24 +257,33 @@ public class UsuarioService   {
         }
     }
 
-    private void atualizarStatusPerfil(Long codigoPerfil, Long organizacaoId,
+    private void atualizarStatusPerfil(Long codigoPerfil, Long organizacaoId, Long usuarioId,
                                        TipoUsuarioNovo tipoUsuario, StatusUsuario status) {
 
         switch (tipoUsuario) {
             case GESTOR -> adminOrganizacaoRepository.findByIdAndOrganizacao_Id(codigoPerfil, organizacaoId)
+                    .map(perfil -> conferirDono(perfil, perfil.getUsuario(), usuarioId, codigoPerfil))
                     .ifPresentOrElse(
                             admin -> {
                                 admin.setStatus(status == StatusUsuario.ATIVO
                                         ? AdminOrganizacao.StatusAdmin.ATIVO
                                         : AdminOrganizacao.StatusAdmin.INATIVO);
                                 adminOrganizacaoRepository.save(admin);
+                                if (status == StatusUsuario.INATIVO) {
+                                    desligarAtendimentoDoGestor(admin);
+                                }
                                 log.debug("usuario.bloquear perfil tipo=ADMIN perfilId={}", codigoPerfil);
                             },
-                            () -> log.warn("usuario.bloquear negado motivo=PERFIL_NAO_ENCONTRADO tipo=ADMIN perfilId={} organizacaoId={}",
-                                    codigoPerfil, organizacaoId)
+                            () -> {
+                                // Sem o cadastro, bloquear só o login deixaria os dois desencontrados
+                                log.warn("usuario.bloquear negado motivo=PERFIL_NAO_ENCONTRADO tipo=ADMIN perfilId={} organizacaoId={}",
+                                        codigoPerfil, organizacaoId);
+                                throw new IllegalArgumentException("Cadastro não encontrado");
+                            }
                     );
 
             case ASSISTENTE -> secretariaRepository.findByIdAndOrganizacao_Id(codigoPerfil, organizacaoId)
+                    .map(perfil -> conferirDono(perfil, perfil.getUsuario(), usuarioId, codigoPerfil))
                     .ifPresentOrElse(
                             secretaria -> {
                                 secretaria.setStatus(status == StatusUsuario.ATIVO
@@ -246,11 +292,16 @@ public class UsuarioService   {
                                 secretariaRepository.save(secretaria);
                                 log.debug("usuario.bloquear perfil tipo=SECRETARIA perfilId={}", codigoPerfil);
                             },
-                            () -> log.warn("usuario.bloquear negado motivo=PERFIL_NAO_ENCONTRADO tipo=SECRETARIA perfilId={} organizacaoId={}",
-                                    codigoPerfil, organizacaoId)
+                            () -> {
+                                // Sem o cadastro, bloquear só o login deixaria os dois desencontrados
+                                log.warn("usuario.bloquear negado motivo=PERFIL_NAO_ENCONTRADO tipo=SECRETARIA perfilId={} organizacaoId={}",
+                                        codigoPerfil, organizacaoId);
+                                throw new IllegalArgumentException("Cadastro não encontrado");
+                            }
                     );
 
             case CLINICO -> profissionalRepository.findByIdAndOrganizacao_Id(codigoPerfil, organizacaoId)
+                    .map(perfil -> conferirDono(perfil, perfil.getUsuario(), usuarioId, codigoPerfil))
                     .ifPresentOrElse(
                             profissional -> {
                                 profissional.setStatus(status == StatusUsuario.ATIVO
@@ -259,12 +310,28 @@ public class UsuarioService   {
                                 profissionalRepository.save(profissional);
                                 log.debug("usuario.bloquear perfil tipo=PROFISSIONAL perfilId={}", codigoPerfil);
                             },
-                            () -> log.warn("usuario.bloquear negado motivo=PERFIL_NAO_ENCONTRADO tipo=PROFISSIONAL perfilId={} organizacaoId={}",
-                                    codigoPerfil, organizacaoId)
+                            () -> {
+                                // Sem o cadastro, bloquear só o login deixaria os dois desencontrados
+                                log.warn("usuario.bloquear negado motivo=PERFIL_NAO_ENCONTRADO tipo=PROFISSIONAL perfilId={} organizacaoId={}",
+                                        codigoPerfil, organizacaoId);
+                                throw new IllegalArgumentException("Cadastro não encontrado");
+                            }
                     );
 
             default -> log.warn("usuario.bloquear negado motivo=TIPO_SEM_PERFIL tipo={}", tipoUsuario);
         }
+    }
+
+    /**
+     * Confere se o cadastro (admin, secretária ou profissional) é da mesma pessoa do login enviado.
+     * Sem isto, um pedido com o cadastro de uma pessoa e o login de outra bloquearia as duas pela metade.
+     */
+    private <T> T conferirDono(T perfil, Usuario donoDoPerfil, Long usuarioId, Long codigoPerfil) {
+        if (donoDoPerfil == null || !donoDoPerfil.getId().equals(usuarioId)) {
+            log.warn("usuario.bloquear negado motivo=PERFIL_DE_OUTRO_USUARIO perfilId={} usuarioId={}", codigoPerfil, usuarioId);
+            throw new IllegalArgumentException("O cadastro informado não pertence a este usuário.");
+        }
+        return perfil;
     }
 
     @Cacheable(value = "usuarios-agrupados", key = "'super-admin'")
@@ -289,7 +356,10 @@ public class UsuarioService   {
 
         var profissionais = profissionalRepository.findByOrganizacao_IdParaAgrupamento(organizacaoId);
 
+        // Gestor que também atende fica só na lista de administradores: bloquear ou excluir o
+        // cadastro de profissional dele por esta tela atingiria o login do gestor.
         var medicos = profissionais.stream()
+                .filter(p -> p.getUsuario() == null || p.getUsuario().isClinico())
                 .filter(p -> p.getTipoProfissional() != null &&
                         ("MEDICO".equalsIgnoreCase(p.getTipoProfissional().getCodigo()) ||
                                 "DENTISTA".equalsIgnoreCase(p.getTipoProfissional().getCodigo())))
@@ -380,6 +450,27 @@ public class UsuarioService   {
         if (!isGestor || organizacaoLogado == null || !organizacaoLogado.equals(organizacaoAlvo)) {
             throw negarTrocaSenha(alvo.getId(), "SEM_PERMISSAO");
         }
+        // Com a senha do dono, outro gestor entraria como ele e faria o que só o dono faz
+        if (ehDonoDaConta(alvo.getId(), organizacaoAlvo)) {
+            log.warn("usuario.senha negado motivo=ALVO_DONO alvoId={}", alvo.getId());
+            throw new IllegalStateException("Só o dono da conta pode trocar a senha dele.");
+        }
+    }
+
+    /**
+     * Diz se o usuário é o dono da conta da organização (o mesmo critério da aba Atendimento).
+     *
+     * @param usuarioId     usuário a conferir
+     * @param organizacaoId organização dele
+     * @return true se for o dono
+     */
+    private boolean ehDonoDaConta(Long usuarioId, Long organizacaoId) {
+        if (usuarioId == null || organizacaoId == null) {
+            return false;
+        }
+        return adminOrganizacaoRepository.findOwnerByOrganizacaoId(organizacaoId)
+                .map(dono -> dono.getUsuario() != null && usuarioId.equals(dono.getUsuario().getId()))
+                .orElse(false);
     }
 
     private TenantAccessDeniedException negarTrocaSenha(Long alvoId, String motivo) {

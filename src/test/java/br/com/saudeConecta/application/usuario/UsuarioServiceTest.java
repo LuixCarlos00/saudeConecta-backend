@@ -53,6 +53,7 @@ class UsuarioServiceTest {
     @Mock private CacheEvictionService cacheEvictionService;
     @Mock private LimitePlanoService limitePlanoService;
     @Spy private TenantHelper tenantHelper = new TenantHelper();
+    @Mock private br.com.saudeConecta.application.historico.HistoricoDadosPessoaisService historicoDadosPessoaisService;
 
     @InjectMocks
     private UsuarioService usuarioService;
@@ -161,6 +162,22 @@ class UsuarioServiceTest {
             usuarioService.trocarSenharUsuariobyOrg(USUARIO_ID, "novaSenha123");
 
             assertThat(usuario.isDeveTrocarSenha()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Outro gestor da clínica não troca a senha do dono da conta (entraria como ele)")
+        void gestorNaoTrocaSenhaDoDono() {
+            Usuario gestor = criarUsuario(GESTOR_ID, TipoUsuarioNovo.GESTOR, organizacao);
+            usuario.setTipoUsuarioNovo(TipoUsuarioNovo.GESTOR);
+            logarComo(GESTOR_ID, ORG_ID);
+            when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(usuarioRepository.findById(GESTOR_ID)).thenReturn(Optional.of(gestor));
+            when(adminOrganizacaoRepository.findOwnerByOrganizacaoId(ORG_ID))
+                    .thenReturn(Optional.of(AdminOrganizacao.builder().usuario(usuario).build()));
+
+            assertThatThrownBy(() -> usuarioService.trocarSenharUsuariobyOrg(USUARIO_ID, "novaSenha123"))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("dono");
+            verify(usuarioRepository, never()).save(any());
         }
 
         @Test
@@ -396,12 +413,100 @@ class UsuarioServiceTest {
 
             when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
             when(profissionalRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID))
-                    .thenReturn(Optional.of(mock(Profissional.class)));
+                    .thenReturn(Optional.of(Profissional.builder().usuario(usuario).build()));
 
             usuarioService.bloquearUsuariobyOrg(request);
 
             assertThat(usuario.getStatus()).isEqualTo(StatusUsuario.INATIVO);
             verify(usuarioRepository).save(usuario);
+        }
+
+        @Test
+        @DisplayName("Bloquear gestor que também atende desliga o atendimento dele (libera a vaga do plano)")
+        void bloquearGestorDesligaAtendimento() {
+            TenantContext.setCurrentTenant(ORG_ID);
+            usuario.setTipoUsuarioNovo(TipoUsuarioNovo.GESTOR);
+            BloquearUsuarioRequest request = new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 0);
+            AdminOrganizacao admin = AdminOrganizacao.builder().usuario(usuario).build();
+            Profissional profissionalDoGestor = Profissional.builder().usuario(usuario)
+                    .status(StatusProfissional.ATIVO).build();
+
+            when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(adminOrganizacaoRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID)).thenReturn(Optional.of(admin));
+            when(profissionalRepository.findByUsuario_Id(USUARIO_ID)).thenReturn(Optional.of(profissionalDoGestor));
+
+            usuarioService.bloquearUsuariobyOrg(request);
+
+            assertThat(profissionalDoGestor.getStatus()).isEqualTo(StatusProfissional.INATIVO);
+            verify(profissionalRepository).save(profissionalDoGestor);
+            verify(historicoDadosPessoaisService).registrarCampo(any(), any(), any(), any(),
+                    eq("status"), eq(StatusProfissional.ATIVO), eq(StatusProfissional.INATIVO));
+        }
+
+        @Test
+        @DisplayName("Cadastro de uma pessoa com o login de outra: recusa sem bloquear ninguém")
+        void perfilDeOutroUsuarioNaoBloqueia() {
+            TenantContext.setCurrentTenant(ORG_ID);
+            BloquearUsuarioRequest request = new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 0);
+            Usuario outro = Usuario.builder().build();
+            outro.setId(99L);
+
+            when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(profissionalRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID))
+                    .thenReturn(Optional.of(Profissional.builder().usuario(outro).build()));
+
+            assertThatThrownBy(() -> usuarioService.bloquearUsuariobyOrg(request))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("não pertence");
+            assertThat(usuario.getStatus()).isEqualTo(StatusUsuario.ATIVO);
+            verify(usuarioRepository, never()).save(any());
+            verify(profissionalRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Cadastro inexistente na clínica: recusa sem bloquear o login")
+        void perfilInexistenteNaoBloqueiaLogin() {
+            TenantContext.setCurrentTenant(ORG_ID);
+            BloquearUsuarioRequest request = new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 0);
+            when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(profissionalRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> usuarioService.bloquearUsuariobyOrg(request))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(usuario.getStatus()).isEqualTo(StatusUsuario.ATIVO);
+            verify(usuarioRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Nem o próprio dono bloqueia a si mesmo pela clínica (se trancaria para fora)")
+        void donoNaoSeBloqueia() {
+            TenantContext.setCurrentTenant(ORG_ID);
+            TenantContext.setCurrentUser(USUARIO_ID);
+            usuario.setTipoUsuarioNovo(TipoUsuarioNovo.GESTOR);
+            when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(adminOrganizacaoRepository.findOwnerByOrganizacaoId(ORG_ID))
+                    .thenReturn(Optional.of(AdminOrganizacao.builder().usuario(usuario).build()));
+
+            assertThatThrownBy(() -> usuarioService.bloquearUsuariobyOrg(new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 0)))
+                    .isInstanceOf(IllegalStateException.class);
+            verify(usuarioRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Outro gestor não bloqueia o dono da conta")
+        void gestorNaoBloqueiaDono() {
+            TenantContext.setCurrentTenant(ORG_ID);
+            TenantContext.setCurrentUser(77L);
+            usuario.setTipoUsuarioNovo(TipoUsuarioNovo.GESTOR);
+            BloquearUsuarioRequest request = new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 0);
+
+            when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(adminOrganizacaoRepository.findOwnerByOrganizacaoId(ORG_ID))
+                    .thenReturn(Optional.of(AdminOrganizacao.builder().usuario(usuario).build()));
+
+            assertThatThrownBy(() -> usuarioService.bloquearUsuariobyOrg(request))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("dono");
+            assertThat(usuario.getStatus()).isEqualTo(StatusUsuario.ATIVO);
+            verify(usuarioRepository, never()).save(any());
         }
 
         @Test
@@ -413,7 +518,7 @@ class UsuarioServiceTest {
 
             when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
             when(profissionalRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID))
-                    .thenReturn(Optional.of(mock(Profissional.class)));
+                    .thenReturn(Optional.of(Profissional.builder().usuario(usuario).build()));
 
             usuarioService.bloquearUsuariobyOrg(request);
 
@@ -446,6 +551,8 @@ class UsuarioServiceTest {
             usuario.setStatus(StatusUsuario.INATIVO);
             usuario.setTipoUsuarioNovo(TipoUsuarioNovo.ASSISTENTE);
             when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(secretariaRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID))
+                    .thenReturn(Optional.of(br.com.saudeConecta.domain.secretaria.Secretaria.builder().usuario(usuario).build()));
 
             usuarioService.bloquearUsuariobyOrg(new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 1));
 
@@ -459,6 +566,8 @@ class UsuarioServiceTest {
         void ativoParaAtivoNaoValidaLimite() {
             TenantContext.setCurrentTenant(ORG_ID);
             when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(profissionalRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID))
+                    .thenReturn(Optional.of(Profissional.builder().usuario(usuario).build()));
 
             usuarioService.bloquearUsuariobyOrg(new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 1));
 
@@ -470,6 +579,8 @@ class UsuarioServiceTest {
         void bloqueioIndividualMarcaMotivo() {
             TenantContext.setCurrentTenant(ORG_ID);
             when(usuarioRepository.findById(USUARIO_ID)).thenReturn(Optional.of(usuario));
+            when(profissionalRepository.findByIdAndOrganizacao_Id(PERFIL_ID, ORG_ID))
+                    .thenReturn(Optional.of(Profissional.builder().usuario(usuario).build()));
 
             usuarioService.bloquearUsuariobyOrg(new BloquearUsuarioRequest(PERFIL_ID, USUARIO_ID, 0));
 
@@ -658,6 +769,32 @@ class UsuarioServiceTest {
             assertThat(resultado.clinico()).isEmpty();
             assertThat(resultado.secretaria()).isEmpty();
             assertThat(resultado.administrador()).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("buscarTodosAgrupados - gestor que também atende")
+    class BuscarTodosAgrupadosGestorQueAtende {
+
+        @Test
+        @DisplayName("O cadastro clínico do gestor fica fora da lista de clínicos; o clínico comum continua")
+        void escondeProfissionalDoGestor() {
+            br.com.saudeConecta.domain.profissional.TipoProfissional medico =
+                    br.com.saudeConecta.domain.profissional.TipoProfissional.builder().codigo("MEDICO").nome("Médico").build();
+            Usuario gestor = Usuario.builder().login("11122233344").tipoUsuarioNovo(TipoUsuarioNovo.GESTOR).build();
+            gestor.setId(99L);
+            Profissional doGestor = Profissional.builder().nome("Gestor").tipoProfissional(medico).usuario(gestor).build();
+            Profissional clinico = Profissional.builder().nome("Clínico").tipoProfissional(medico).usuario(usuario).build();
+
+            when(pacienteRepository.findByOrganizacao_Id(ORG_ID)).thenReturn(Collections.emptyList());
+            when(profissionalRepository.findByOrganizacao_IdParaAgrupamento(ORG_ID)).thenReturn(List.of(doGestor, clinico));
+            when(secretariaRepository.findByOrganizacao_IdWithUsuario(ORG_ID)).thenReturn(Collections.emptyList());
+            when(adminOrganizacaoRepository.findByOrganizacao_IdWithUsuario(ORG_ID)).thenReturn(Collections.emptyList());
+
+            TodosUsuariosAgrupadosResponse resultado = usuarioService.buscarTodosAgrupados(ORG_ID);
+
+            assertThat(resultado.clinico()).extracting(TodosUsuariosAgrupadosResponse.ProfissionalResumo::nome)
+                    .containsExactly("Clínico");
         }
     }
 

@@ -29,6 +29,7 @@ import br.com.saudeConecta.domain.usuario.Usuario;
 import br.com.saudeConecta.infrastructure.persistence.repository.AdminOrganizacaoRepository;
 import br.com.saudeConecta.infrastructure.persistence.repository.EnderecoRepository;
 import br.com.saudeConecta.infrastructure.persistence.repository.OrganizacaoRepository;
+import br.com.saudeConecta.infrastructure.persistence.repository.ProfissionalRepository;
 import br.com.saudeConecta.infrastructure.persistence.repository.UsuarioRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -61,6 +62,7 @@ public class AdminOrganizacaoService {
     private final LimitePlanoService limitePlanoService;
     private final AssinaturaTenantService assinaturaTenantService;
     private final CacheEvictionService cacheEvictionService;
+    private final ProfissionalRepository profissionalRepository;
 
     public AdminOrganizacaoService(
             AdminOrganizacaoRepository adminOrganizacaoRepository,
@@ -75,7 +77,8 @@ public class AdminOrganizacaoService {
             ConfiguracaoGraficoDashboardService configuracaoGraficoDashboardService,
             LimitePlanoService limitePlanoService,
             AssinaturaTenantService assinaturaTenantService,
-            CacheEvictionService cacheEvictionService) {
+            CacheEvictionService cacheEvictionService,
+            ProfissionalRepository profissionalRepository) {
         this.adminOrganizacaoRepository = adminOrganizacaoRepository;
         this.usuarioRepository = usuarioRepository;
         this.organizacaoRepository = organizacaoRepository;
@@ -89,6 +92,7 @@ public class AdminOrganizacaoService {
         this.limitePlanoService = limitePlanoService;
         this.assinaturaTenantService = assinaturaTenantService;
         this.cacheEvictionService = cacheEvictionService;
+        this.profissionalRepository = profissionalRepository;
     }
 
     @Transactional(readOnly = true)
@@ -142,7 +146,7 @@ public class AdminOrganizacaoService {
             .usuario(usuario)
             .nome(request.nome())
             .email(request.email())
-            .cargo(CargoAdmin.ADMINISTRADOR)
+            .cargo(CargoAdmin.GESTOR)
             .isOwner(false)
             .status(AdminOrganizacao.StatusAdmin.ATIVO)
             .build();
@@ -200,10 +204,11 @@ public class AdminOrganizacaoService {
 
         // Atualiza dados do admin
         admin.setNome(request.nome());
-        admin.setCargo(request.cargo());
+        admin.setCargo(CargoAdmin.GESTOR);
         admin.setEmail(request.email());
 
         AdminOrganizacao resultado = adminOrganizacaoRepository.save(admin);
+        sincronizarProfissionalDoGestor(resultado);
 
         // Registra histórico do admin
         historicoDadosPessoaisService.registrarAlteracoesDeObjeto(
@@ -268,6 +273,13 @@ public class AdminOrganizacaoService {
         AdminOrganizacao antes = adminOrganizacaoRepository.findByIdAndOrganizacao_Id(id, orgId)
             .orElseThrow(() -> new IllegalArgumentException(MSG_ADMIN_NAO_ENCONTRADO));
 
+        // Trocar o e-mail do dono e pedir "esqueci minha senha" daria a conta do dono a outro gestor
+        boolean trocaEmail = email != null && !email.isBlank() && !email.equalsIgnoreCase(antes.getEmail());
+        if (trocaEmail && ehDonoDaConta(antes, orgId) && !ehOLogado(antes)) {
+            log.warn("adminOrg.atualizar negado motivo=EMAIL_DO_DONO adminId={}", id);
+            throw new IllegalStateException("Só o dono da conta pode trocar o e-mail dele.");
+        }
+
         // E-mail duplicado desvia o "esqueci minha senha" (que busca por e-mail) para a conta errada
         emailUnicoService.validarEmailLivreParaAtualizacao(email, antes.getEmail(),
                 antes.getUsuario() != null ? antes.getUsuario().getId() : null);
@@ -282,6 +294,7 @@ public class AdminOrganizacaoService {
         }
 
         AdminOrganizacao  resultado = adminOrganizacaoRepository.save(antes);
+        sincronizarProfissionalDoGestor(resultado);
         log.info("adminOrg.atualizar ok adminId={}", resultado.getId());
 
         historicoDadosPessoaisService.registrarAlteracoesDeObjeto(
@@ -317,6 +330,18 @@ public class AdminOrganizacaoService {
         Usuario usuario = admin.getUsuario();
         if (usuario == null) {
             throw new IllegalStateException("Administrador nao possui usuario associado");
+        }
+        // Só o ROOT exclui o dono: sem dono, ninguém mais libera o atendimento nem fica protegido
+        if (orgId != null && ehDonoDaConta(admin, orgId)) {
+            log.warn("adminOrg.deletar negado motivo=ALVO_DONO adminId={}", idAdmin);
+            throw new IllegalStateException("O cadastro do dono da conta não pode ser excluído pela clínica.");
+        }
+        // Gestor que atende (ou já atendeu) tem cadastro de profissional no mesmo login, ligado às
+        // consultas e prontuários dele: excluir quebraria esse histórico. O caminho é bloquear.
+        if (profissionalRepository.findByUsuario_Id(usuario.getId()).isPresent()) {
+            log.warn("adminOrg.deletar negado motivo=GESTOR_COM_ATENDIMENTO adminId={}", idAdmin);
+            throw new IllegalStateException(
+                    "Este gestor tem cadastro de atendimento (consultas e prontuários). Bloqueie o acesso em vez de excluir.");
         }
 
         try {
@@ -392,6 +417,7 @@ public class AdminOrganizacaoService {
         }
 
         AdminOrganizacao salvo = adminOrganizacaoRepository.save(admin);
+        sincronizarProfissionalDoGestor(salvo);
         log.info("adminOrg.atualizar ok escopo=SUPER_ADMIN adminId={}", id);
 
         Long orgIdAfetada = salvo.getOrganizacao() != null ? salvo.getOrganizacao().getId() : null;
@@ -400,14 +426,15 @@ public class AdminOrganizacaoService {
         return AdminOrgCompletoResponse.fromEntity(salvo);
     }
 
-    /** Atualização parcial do admin: nome, cargo e e-mail em branco ou nulos são ignorados. */
+    /**
+     * Atualização parcial do admin: nome e e-mail em branco ou nulos são ignorados.
+     * O cargo é sempre "Gestor"; regravar aqui corrige registro antigo que ainda tenha outro valor.
+     */
     private void atualizarDadosAdmin(AdminOrganizacao admin, AtualizarAdminOrgCompletoRequest request) {
         if (!isBlank(request.nome())) {
             admin.setNome(request.nome());
         }
-        if (!isBlank(request.cargo())) {
-            admin.setCargo(request.cargo());
-        }
+        admin.setCargo(CargoAdmin.GESTOR);
         if (!isBlank(request.email())) {
             admin.setEmail(request.email());
         }
@@ -649,10 +676,28 @@ public class AdminOrganizacaoService {
                 .usuario(usuario)
                 .nome(request.nome())
                 .email(request.email())
-                .cargo(request.cargo())
+                .cargo(CargoAdmin.GESTOR)
                 .isOwner(true)
                 .status(AdminOrganizacao.StatusAdmin.ATIVO)
                 .build());
+    }
+
+    /**
+     * Gestor que também atende: nome e e-mail do cadastro de profissional acompanham o cadastro de
+     * admin, que é a única fonte deles (o e-mail aparece em consultas e relatórios do profissional).
+     *
+     * @param admin cadastro de admin recém-salvo
+     */
+    private void sincronizarProfissionalDoGestor(AdminOrganizacao admin) {
+        if (admin == null || admin.getUsuario() == null) {
+            return;
+        }
+        profissionalRepository.findByUsuario_Id(admin.getUsuario().getId()).ifPresent(p -> {
+            p.setNome(admin.getNome());
+            p.setEmail(admin.getEmail());
+            profissionalRepository.save(p);
+            cacheEvictionService.evictProfissionaisOrg(admin.getOrganizacao() != null ? admin.getOrganizacao().getId() : null);
+        });
     }
 
     private String limparCnpj(String cnpj) {
@@ -670,5 +715,24 @@ public class AdminOrganizacaoService {
 
     private String limparCpf(String cpf) {
         return cpf.replaceAll("\\D", "");
+    }
+
+    /**
+     * Diz se o administrador é o dono da conta (o mesmo critério da aba Atendimento).
+     *
+     * @param admin cadastro de administrador
+     * @param orgId organização dele
+     * @return true se for o dono
+     */
+    private boolean ehDonoDaConta(AdminOrganizacao admin, Long orgId) {
+        return adminOrganizacaoRepository.findOwnerByOrganizacaoId(orgId)
+                .map(dono -> dono.getId().equals(admin.getId()))
+                .orElse(false);
+    }
+
+    /** Diz se o cadastro de administrador é do usuário logado. */
+    private boolean ehOLogado(AdminOrganizacao admin) {
+        Long logado = tenantHelper.getCurrentUserId();
+        return admin.getUsuario() != null && admin.getUsuario().getId().equals(logado);
     }
 }

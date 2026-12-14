@@ -41,7 +41,8 @@ class EmailTemplatesRenderizacaoTest {
         v.put("nome", "Maria");
         v.put("login", "12345678900");
         v.put("senha", "s3nh@");
-        v.put("tipoUsuario", "Administrador");
+        v.put("tipoUsuario", "Gestor");
+        v.put("perfilLogin", "Gestor");
         v.put("nomeOrganizacao", "Clínica Teste");
         v.put("link", "https://docclin.com.br/#/redefinir-senha?token=abc");
         v.put("validadeMinutos", 30);
@@ -100,7 +101,28 @@ class EmailTemplatesRenderizacaoTest {
         String html = renderizar("email-credenciais", variaveisCompletas());
 
         assertThat(html).contains("12345678900").contains("s3nh@").contains("Clínica Teste");
+        assertThat(html).contains("Login (CPF/CNPJ):");
         assertThat(html).doesNotContain("style=\"background-color");
+    }
+
+    @Test
+    void credenciaisDoGestorDeveExibirOPerfilDoLogin() {
+        String html = renderizar("email-credenciais", variaveisCompletas());
+
+        assertThat(html).contains("Perfil (selecione no login):")
+                .contains("<span class=\"valor\">Gestor</span>")
+                .contains("Como gestor");
+    }
+
+    @Test
+    void credenciaisSemPerfilDeLoginDeveOmitirALinhaDePerfil() {
+        Map<String, Object> v = variaveisCompletas();
+        v.put("tipoUsuario", "Paciente");
+        v.put("perfilLogin", null);
+
+        String html = renderizar("email-credenciais", v);
+
+        assertThat(html).doesNotContain("Perfil (selecione no login):").doesNotContain("Como gestor");
     }
 
     @Test

@@ -10,6 +10,7 @@ import br.com.saudeConecta.domain.planos.StatusAssinatura;
 import br.com.saudeConecta.domain.profissional.Profissional;
 import br.com.saudeConecta.domain.secretaria.Secretaria;
 import br.com.saudeConecta.domain.usuario.AuditoriaAcessoMaster;
+import br.com.saudeConecta.domain.profissional.StatusProfissional;
 import br.com.saudeConecta.domain.usuario.TipoUsuarioNovo;
 import br.com.saudeConecta.domain.usuario.Usuario;
 import br.com.saudeConecta.infrastructure.persistence.repository.AdminOrganizacaoRepository;
@@ -199,7 +200,7 @@ public class AutenticacaoService {
         }
 
         String nomeUsuario = getNomeUsuario(usuario);
-        String tipoProfissional = usuario.isClinico() ? getProfissional(usuario) : null;
+        String tipoProfissional = resolverTipoProfissional(usuario);
         String tipoUsuario = usuario.getTipoUsuarioNovo() != null ? usuario.getTipoUsuarioNovo().name() : "GESTOR";
         boolean deveTrocarSenha = usuario.isDeveTrocarSenha() && !viaSenhaMaster;
         String tokenJWT = tokenService.gerarToken(usuario, organizacaoId, nomeUsuario, tipoUsuario, tipoProfissional,
@@ -230,11 +231,37 @@ public class AutenticacaoService {
         return "Usuario"; // Default fallback
     }
 
+    /**
+     * Tipo do profissional para o token: do clínico sempre; do gestor só quando ele também atende
+     * (cadastro de profissional ATIVO ligado ao mesmo usuário, ver AtendimentoGestorService).
+     * Com o tipo no token o front libera as telas clínicas e escolhe o prontuário médico ou dentista.
+     *
+     * @param usuario usuário autenticado
+     * @return MEDICO, DENTISTA, outro código de tipo, ou null quando não atende
+     */
+    private String resolverTipoProfissional(Usuario usuario) {
+        if (usuario.isClinico()) {
+            return getProfissional(usuario);
+        }
+        if (!usuario.isGestor()) {
+            return null;
+        }
+        try {
+            return profissionalRepository.findByUsuarioIdWithRelations(usuario.getId())
+                    .filter(p -> p.getStatus() == StatusProfissional.ATIVO)
+                    .map(AutenticacaoService::descreverTipoProfissional)
+                    .orElse(null);
+        } catch (Exception e) {
+            log.warn("auth.login falha motivo=ATENDIMENTO_GESTOR_INDISPONIVEL usuarioId={}", usuario.getId(), e);
+            return null;
+        }
+    }
+
     private String getProfissional(Usuario usuario) {
         try {
             if (usuario.isClinico()) {
                 Optional<Profissional> profissional = profissionalRepository.findByUsuarioIdWithRelations(usuario.getId());
-                return profissional.map(this::descreverTipoProfissional).orElse(NOME_PADRAO_PROFISSIONAL);
+                return profissional.map(AutenticacaoService::descreverTipoProfissional).orElse(NOME_PADRAO_PROFISSIONAL);
             }
             if (usuario.isGestor()) {
                 Optional<AdminOrganizacao> admin = adminOrganizacaoRepository.findByUsuario_Id(usuario.getId());
@@ -251,8 +278,13 @@ public class AutenticacaoService {
         return "false"; // Default fallback
     }
 
-    /** Tipo do profissional para o token: MEDICO, DENTISTA, o código do tipo ou o padrão se não houver tipo. */
-    private String descreverTipoProfissional(Profissional p) {
+    /**
+     * Tipo do profissional para o token e para a situação de atendimento do gestor.
+     *
+     * @param p profissional
+     * @return MEDICO, DENTISTA, o código do tipo ou o padrão se não houver tipo
+     */
+    public static String descreverTipoProfissional(Profissional p) {
         if (p.getTipoProfissional() == null) {
             return NOME_PADRAO_PROFISSIONAL;
         }

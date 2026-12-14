@@ -55,6 +55,7 @@ class AdminOrganizacaoServiceTest {
     @Mock private LimitePlanoService limitePlanoService;
     @Mock private AssinaturaTenantService assinaturaTenantService;
     @Mock private CacheEvictionService cacheEvictionService;
+    @Mock private br.com.saudeConecta.infrastructure.persistence.repository.ProfissionalRepository profissionalRepository;
 
     @InjectMocks
     private AdminOrganizacaoService adminOrganizacaoService;
@@ -244,6 +245,40 @@ class AdminOrganizacaoServiceTest {
         }
 
         @Test
+        @DisplayName("Outro gestor não troca o e-mail do dono da conta (tomaria a conta pelo esqueci minha senha)")
+        void gestorNaoTrocaEmailDoDono() {
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(tenantHelper.getCurrentUserId()).thenReturn(999L);
+            when(adminOrganizacaoRepository.findByIdAndOrganizacao_Id(ADMIN_ID, ORG_ID))
+                    .thenReturn(Optional.of(adminOrganizacao));
+            when(adminOrganizacaoRepository.findOwnerByOrganizacaoId(ORG_ID)).thenReturn(Optional.of(adminOrganizacao));
+
+            assertThatThrownBy(() -> adminOrganizacaoService.atualizarAdmByOrg(ADMIN_ID, "Nome", "outro@email.com"))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("dono");
+            assertThat(adminOrganizacao.getEmail()).isEqualTo("admin@teste.com");
+            verify(adminOrganizacaoRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Gestor que também atende: nome e e-mail do cadastro clínico acompanham o de admin")
+        void sincronizaProfissionalDoGestor() {
+            when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
+            when(tenantHelper.getCurrentUserId()).thenReturn(USUARIO_ID);
+            when(adminOrganizacaoRepository.findByIdAndOrganizacao_Id(ADMIN_ID, ORG_ID))
+                    .thenReturn(Optional.of(adminOrganizacao));
+            when(adminOrganizacaoRepository.save(any())).thenReturn(adminOrganizacao);
+            br.com.saudeConecta.domain.profissional.Profissional clinico =
+                    br.com.saudeConecta.domain.profissional.Profissional.builder().nome("Antigo").email("antigo@x.com").build();
+            when(profissionalRepository.findByUsuario_Id(usuario.getId())).thenReturn(Optional.of(clinico));
+
+            adminOrganizacaoService.atualizarAdmByOrg(ADMIN_ID, "Novo Nome", "novo@email.com");
+
+            assertThat(clinico.getNome()).isEqualTo("Novo Nome");
+            assertThat(clinico.getEmail()).isEqualTo("novo@email.com");
+            verify(profissionalRepository).save(clinico);
+        }
+
+        @Test
         @DisplayName("Deve atualizar nome e email do admin com sucesso")
         void deveAtualizarAdminComSucesso() {
             when(tenantHelper.getCurrentTenantId()).thenReturn(ORG_ID);
@@ -321,6 +356,48 @@ class AdminOrganizacaoServiceTest {
 
             verify(adminOrganizacaoRepository).delete(adminOrganizacao);
             verify(usuarioRepository).delete(usuario);
+        }
+
+        @Test
+        @DisplayName("Nem o próprio dono se exclui pela clínica (a conta ficaria sem dono)")
+        void donoNaoSeExclui() {
+            when(tenantHelper.getCurrentTenantIdOrNullIfSuperAdmin()).thenReturn(ORG_ID);
+            when(adminOrganizacaoRepository.findByIdAndOrganizacao_Id(ADMIN_ID, ORG_ID))
+                    .thenReturn(Optional.of(adminOrganizacao));
+            when(adminOrganizacaoRepository.findOwnerByOrganizacaoId(ORG_ID)).thenReturn(Optional.of(adminOrganizacao));
+
+            assertThatThrownBy(() -> adminOrganizacaoService.deletarAdmByOrg(ADMIN_ID))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("dono");
+            verify(adminOrganizacaoRepository, never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("Outro gestor não exclui o dono da conta")
+        void gestorNaoExcluiDono() {
+            when(tenantHelper.getCurrentTenantIdOrNullIfSuperAdmin()).thenReturn(ORG_ID);
+            when(adminOrganizacaoRepository.findByIdAndOrganizacao_Id(ADMIN_ID, ORG_ID))
+                    .thenReturn(Optional.of(adminOrganizacao));
+            when(adminOrganizacaoRepository.findOwnerByOrganizacaoId(ORG_ID)).thenReturn(Optional.of(adminOrganizacao));
+
+            assertThatThrownBy(() -> adminOrganizacaoService.deletarAdmByOrg(ADMIN_ID))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("dono");
+            verify(adminOrganizacaoRepository, never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("Gestor com cadastro de atendimento não é excluído (protege consultas e prontuários)")
+        void naoExcluiGestorComAtendimento() {
+            when(tenantHelper.getCurrentTenantIdOrNullIfSuperAdmin()).thenReturn(ORG_ID);
+            when(adminOrganizacaoRepository.findByIdAndOrganizacao_Id(ADMIN_ID, ORG_ID))
+                    .thenReturn(Optional.of(adminOrganizacao));
+            when(profissionalRepository.findByUsuario_Id(usuario.getId()))
+                    .thenReturn(Optional.of(new br.com.saudeConecta.domain.profissional.Profissional()));
+
+            assertThatThrownBy(() -> adminOrganizacaoService.deletarAdmByOrg(ADMIN_ID))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Bloqueie");
+            verify(adminOrganizacaoRepository, never()).delete(any());
+            verify(usuarioRepository, never()).delete(any());
         }
 
         @Test
@@ -452,7 +529,7 @@ class AdminOrganizacaoServiceTest {
         @BeforeEach
         void setUp() {
             request = new AtualizarAdminOrgCompletoRequest(
-                    "Novo Nome", "Gerente", "novo@email.com",
+                    "Novo Nome", "novo@email.com",
                     "Nova Clínica", "Nova Razao Social", "12.345.678/0001-00",
                     "CLINICA", "nova@clinica.com", "11888888888",
                     "09876-000", "RJ", "Rio de Janeiro", "Copacabana",
@@ -494,7 +571,7 @@ class AdminOrganizacaoServiceTest {
             AtualizarAdminOrgCompletoRequest requestVazio = new AtualizarAdminOrgCompletoRequest(
                     null, null, null, null, null, null,
                     null, null, null, null, null, null,
-                    null, null, null, null
+                    null, null, null
             );
             when(adminOrganizacaoRepository.findByIdWithOrgAndEndereco(ADMIN_ID))
                     .thenReturn(Optional.of(adminOrganizacao));
@@ -519,7 +596,7 @@ class AdminOrganizacaoServiceTest {
         @BeforeEach
         void setUp() {
             request = new CadastrarAdminOrgCompletoRequest(
-                    "JURIDICA", "Admin Completo", "123.456.789-00", "Gerente", "admin@nova.com",
+                    "JURIDICA", "Admin Completo", "123.456.789-00", "admin@nova.com",
                     "Nova Clínica", "Nova Razao Social LTDA", "12.345.678/0001-00",
                     "CLINICA", "clinica@nova.com", "11999999999",
                     "01310-100", "SP", "São Paulo", "Bela Vista",
@@ -579,7 +656,7 @@ class AdminOrganizacaoServiceTest {
         @DisplayName("Deve cadastrar admin org pessoa física com sucesso")
         void deveCadastrarAdminOrgPessoaFisicaComSucesso() {
             CadastrarAdminOrgCompletoRequest requestFisica = new CadastrarAdminOrgCompletoRequest(
-                    "FISICA", "Admin Física", "987.654.321-00", "Gerente", "admin@fisica.com",
+                    "FISICA", "Admin Física", "987.654.321-00", "admin@fisica.com",
                     null, null, null, null, null, null,
                     "01310-100", "SP", "São Paulo", "Bela Vista",
                     "Rua A", 100L, null, 1L, false
@@ -612,7 +689,7 @@ class AdminOrganizacaoServiceTest {
         @DisplayName("Deve lançar exceção quando campos obrigatórios faltam para JURIDICA")
         void deveLancarExcecaoQuandoCamposObrigatoriosFaltamJuridica() {
             CadastrarAdminOrgCompletoRequest requestSemCnpj = new CadastrarAdminOrgCompletoRequest(
-                    "JURIDICA", "Admin Completo", "123.456.789-00", "Gerente", "admin@nova.com",
+                    "JURIDICA", "Admin Completo", "123.456.789-00", "admin@nova.com",
                     "Nova Clínica", "Nova Razao Social LTDA", null,
                     "CLINICA", "clinica@nova.com", "11999999999",
                     "01310-100", "SP", "São Paulo", "Bela Vista",
@@ -636,7 +713,7 @@ class AdminOrganizacaoServiceTest {
         @BeforeEach
         void setUp() {
             request = new AtualizarAdminOrgCompletoRequest(
-                    "Admin Atualizado", "Gerente", "atualizado@email.com",
+                    "Admin Atualizado", "atualizado@email.com",
                     "Clínica Atualizada", "Razao Atualizada", null,
                     "CLINICA", "clinica@atualizada.com", "11777777777",
                     "01310-100", "SP", "São Paulo", "Bela Vista",

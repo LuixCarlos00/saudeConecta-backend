@@ -63,6 +63,26 @@ class EmailNotificacaoServiceTest {
         }
 
         @Test
+        @DisplayName("Deve enviar CPF, senha e perfil Gestor (o mesmo perfil da tela de login)")
+        @SuppressWarnings("unchecked")
+        void deveEnviarPerfilGestor() throws Exception {
+            ReflectionTestUtils.setField(emailNotificacaoService, "emailHabilitado", true);
+            when(emailTemplateService.renderizar(anyString(), anyMap())).thenReturn("<html>corpo</html>");
+
+            emailNotificacaoService.enviarCredenciaisAdministrador(
+                    "admin@org.com", "Admin", "12345678900", "senha123", 1L, 10L);
+
+            org.mockito.ArgumentCaptor<java.util.Map<String, Object>> variaveis =
+                    org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+            verify(emailTemplateService).renderizar(eq("email-credenciais"), variaveis.capture());
+            assertThat(variaveis.getValue())
+                    .containsEntry("login", "12345678900")
+                    .containsEntry("senha", "senha123")
+                    .containsEntry("tipoUsuario", "Gestor")
+                    .containsEntry("perfilLogin", "Gestor");
+        }
+
+        @Test
         @DisplayName("Não deve enviar email quando desabilitado")
         void naoDeveEnviarQuandoDesabilitado() {
             ReflectionTestUtils.setField(emailNotificacaoService, "emailHabilitado", false);

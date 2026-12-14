@@ -29,6 +29,7 @@ public class CacheEvictionService {
     private static final String CHAVE_SUPER_ADMIN = "super-admin";
     private static final String CACHE_PRONTUARIO_RECENTE = "prontuario-recente";
     private static final String CACHE_QUESTIONARIO_SAUDE = "questionario-saude";
+    private static final String CACHE_PROFISSIONAIS_ORG = "profissionais-org";
     private static final String CACHE_ACESSO_ASSINATURA = AcessoAssinaturaService.CACHE_ACESSO_ASSINATURA;
 
     private final CacheManager cacheManager;
@@ -133,6 +134,22 @@ public class CacheEvictionService {
             return;
         }
         evictAposCommit(CACHE_ACESSO_ASSINATURA, organizacaoId);
+    }
+
+    /**
+     * Invalida as listas de profissionais de uma organização (lista, contagem e filtros), as
+     * mesmas chaves que ProfissionalService limpa ao cadastrar ou alterar um clínico, mais o contador global.
+     *
+     * @param organizacaoId ID da organização (null é ignorado)
+     */
+    public void evictProfissionaisOrg(Long organizacaoId) {
+        if (organizacaoId == null) {
+            return;
+        }
+        for (String chave : new String[] {"org-%d", "count-org-%d", "org-%d-filtro-ATIVO", "org-%d-filtro-ALL"}) {
+            evictAposCommit(CACHE_PROFISSIONAIS_ORG, String.format(chave, organizacaoId));
+        }
+        evictAposCommit(CACHE_PROFISSIONAIS_ORG, "count-global");
     }
 
     /**

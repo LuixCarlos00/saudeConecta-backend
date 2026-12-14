@@ -1,23 +1,21 @@
 package br.com.saudeConecta.application.organizacao.dto;
 
-import br.com.saudeConecta.domain.admin.CargoAdmin;
 import br.com.saudeConecta.config.web.SafeInput;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
  * DTO do auto-cadastro público feito a partir da landing page.
  *
  * Reaproveita as mesmas regras do cadastro do SUPER_ADMIN, com duas diferenças:
- * o cargo é opcional e a flag de cortesia nunca é aceita do público.
+ * a flag de cortesia nunca é aceita do público. O cargo não é recebido: todo administrador
+ * é gravado como "Gestor" (ver CargoAdmin).
  *
  * @param tipoPessoa   Tipo de pessoa (FISICA ou JURIDICA)
  * @param nome         Nome do administrador
  * @param cpf          CPF do administrador (login quando tipoPessoa=FISICA)
- * @param cargo        Cargo do administrador (opcional)
  * @param email        Email do administrador (também usado como pagador no Mercado Pago)
  * @param nomeClinica  Nome da organização (obrigatório para JURIDICA)
  * @param razaoSocial  Razão social (obrigatório para JURIDICA)
@@ -47,9 +45,6 @@ public record CadastroSaasRequest(
     @NotBlank(message = "CPF é obrigatório")
     @Size(max = 14, message = "CPF deve ter no máximo 14 caracteres")
     String cpf,
-
-    @Pattern(regexp = CargoAdmin.REGEX, message = CargoAdmin.MENSAGEM_INVALIDO)
-    String cargo,
 
     @NotBlank(message = "Email é obrigatório")
     @Email(message = "Email inválido")
@@ -111,8 +106,6 @@ public record CadastroSaasRequest(
 
 ) {
 
-    private static final String CARGO_PADRAO = CargoAdmin.RESPONSAVEL;
-
     /**
      * Converte para o request interno de cadastro completo, sempre sem cortesia.
      *
@@ -123,7 +116,6 @@ public record CadastroSaasRequest(
                 tipoPessoa,
                 nome,
                 cpf,
-                cargo == null || cargo.isBlank() ? CARGO_PADRAO : cargo,
                 email,
                 nomeClinica,
                 razaoSocial,
